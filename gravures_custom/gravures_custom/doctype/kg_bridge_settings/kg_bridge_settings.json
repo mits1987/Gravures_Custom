@@ -1,0 +1,245 @@
+{
+  "actions": [],
+  "creation": "2026-11-29 00:00:00.000000",
+  "doctype": "DocType",
+  "editable_grid": 1,
+  "engine": "InnoDB",
+  "field_order": [
+    "enabled",
+    "source_site",
+    "target_site",
+    "target_url",
+    "api_key",
+    "api_secret",
+    "column_break_1",
+    "request_timeout",
+    "retry_count",
+    "retry_backoff_seconds",
+    "section_bridge",
+    "sync_from_date",
+    "jobtypes",
+    "sync_customers",
+    "sync_addresses",
+    "sync_items",
+    "sync_drawing_details",
+    "push_sales_order",
+    "auto_create_invoice",
+    "submit_invoice",
+    "column_break_2",
+    "update_existing_customers",
+    "update_existing_addresses",
+    "reconcile_lookback_days",
+    "reconcile_batch_size",
+    "section_inbound",
+    "accept_inbound",
+    "inbound_token",
+    "target_inbound_token",
+    "section_notes",
+    "notes"
+  ],
+  "fields": [
+    {
+      "fieldname": "enabled",
+      "fieldtype": "Check",
+      "label": "Enabled (push to target)",
+      "default": "0",
+      "description": "Only the site whose name matches Source Site is allowed to push data."
+    },
+    {
+      "fieldname": "source_site",
+      "fieldtype": "Data",
+      "label": "Source Site",
+      "description": "Site name of this Frappe bench that owns the data, e.g. kreativ216."
+    },
+    {
+      "fieldname": "target_site",
+      "fieldtype": "Data",
+      "label": "Target Site",
+      "description": "Site name of the receiving bench, e.g. krunal_test."
+    },
+    {
+      "fieldname": "target_url",
+      "fieldtype": "Data",
+      "label": "Target URL",
+      "description": "Base URL of the target bench, e.g. http://localhost:88"
+    },
+    {
+      "fieldname": "api_key",
+      "fieldtype": "Data",
+      "label": "API Key",
+      "description": "API key of the bridge user on the target site."
+    },
+    {
+      "fieldname": "api_secret",
+      "fieldtype": "Password",
+      "label": "API Secret",
+      "description": "API secret of the bridge user on the target site."
+    },
+    {
+      "fieldname": "column_break_1",
+      "fieldtype": "Column Break",
+      "label": "Connection"
+    },
+    {
+      "fieldname": "request_timeout",
+      "fieldtype": "Int",
+      "label": "Request Timeout (seconds)",
+      "default": "30"
+    },
+    {
+      "fieldname": "retry_count",
+      "fieldtype": "Int",
+      "label": "Retry Count",
+      "default": "3"
+    },
+    {
+      "fieldname": "retry_backoff_seconds",
+      "fieldtype": "Int",
+      "label": "Retry Backoff (seconds)",
+      "default": "3"
+    },
+    {
+      "fieldname": "section_bridge",
+      "fieldtype": "Section Break",
+      "label": "What gets synced"
+    },
+    {
+      "fieldname": "sync_from_date",
+      "fieldtype": "Date",
+      "label": "Sync From Date",
+      "default": "2026-11-15",
+      "description": "Sales Orders dated before this date are never bridged and never invoiced on the target."
+    },
+    {
+      "fieldname": "jobtypes",
+      "fieldtype": "Data",
+      "label": "Invoice Job Types",
+      "default": "CFAB,CSUP,CFOC",
+      "description": "Comma separated Sales Order job types that trigger invoice creation."
+    },
+    {
+      "fieldname": "sync_customers",
+      "fieldtype": "Check",
+      "label": "Sync Customers",
+      "default": "1"
+    },
+    {
+      "fieldname": "sync_addresses",
+      "fieldtype": "Check",
+      "label": "Sync Addresses",
+      "default": "1"
+    },
+    {
+      "fieldname": "sync_items",
+      "fieldtype": "Check",
+      "label": "Sync Items",
+      "default": "1"
+    },
+    {
+      "fieldname": "sync_drawing_details",
+      "fieldtype": "Check",
+      "label": "Sync Drawing Details",
+      "default": "1"
+    },
+    {
+      "fieldname": "push_sales_order",
+      "fieldtype": "Check",
+      "label": "Push Sales Orders",
+      "default": "1"
+    },
+    {
+      "fieldname": "auto_create_invoice",
+      "fieldtype": "Check",
+      "label": "Create Sales Invoice on Target",
+      "default": "1"
+    },
+    {
+      "fieldname": "submit_invoice",
+      "fieldtype": "Check",
+      "label": "Submit the Sales Invoice",
+      "default": "1"
+    },
+    {
+      "fieldname": "column_break_2",
+      "fieldtype": "Column Break",
+      "label": "Reconciliation"
+    },
+    {
+      "fieldname": "update_existing_customers",
+      "fieldtype": "Check",
+      "label": "Update Existing Customers",
+      "default": "1"
+    },
+    {
+      "fieldname": "update_existing_addresses",
+      "fieldtype": "Check",
+      "label": "Update Existing Addresses",
+      "default": "1"
+    },
+    {
+      "fieldname": "reconcile_lookback_days",
+      "fieldtype": "Int",
+      "label": "Reconcile Lookback (days)",
+      "default": "30"
+    },
+    {
+      "fieldname": "reconcile_batch_size",
+      "fieldtype": "Int",
+      "label": "Reconcile Batch Size",
+      "default": "25"
+    },
+    {
+      "fieldname": "section_inbound",
+      "fieldtype": "Section Break",
+      "label": "Inbound (target role)"
+    },
+    {
+      "fieldname": "accept_inbound",
+      "fieldtype": "Check",
+      "label": "Accept Inbound Bridge Payloads",
+      "default": "1"
+    },
+    {
+      "fieldname": "inbound_token",
+      "fieldtype": "Password",
+      "label": "Inbound Token",
+      "description": "Shared secret this site expects from the source. Leave empty to skip the check."
+    },
+    {
+      "fieldname": "target_inbound_token",
+      "fieldtype": "Password",
+      "label": "Target Inbound Token",
+      "description": "Shared secret sent to the target. Must match the target's Inbound Token."
+    },
+    {
+      "fieldname": "section_notes",
+      "fieldtype": "Section Break",
+      "label": "Notes"
+    },
+    {
+      "fieldname": "notes",
+      "fieldtype": "Small Text",
+      "label": "Notes"
+    }
+  ],
+  "index_web_pages_for_search": 1,
+  "issingle": 1,
+  "links": [],
+  "modified": "2026-11-29 00:00:00.000000",
+  "modified_by": "Administrator",
+  "module": "Gravures Custom",
+  "name": "KG Bridge Settings",
+  "owner": "Administrator",
+  "permissions": [
+    {
+      "create": 1,
+      "read": 1,
+      "role": "System Manager",
+      "write": 1
+    }
+  ],
+  "row_format": "Dynamic",
+  "sort_field": "creation",
+  "sort_order": "DESC",
+  "states": []
+}

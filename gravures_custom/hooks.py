@@ -43,6 +43,24 @@ fixtures = [
 #    }
 #   }
 
+# KG bridge: master data sync + closed Sales Order -> invoice on the target site.
+# The handlers are inert unless "KG Bridge Settings" enables this site as source.
+doc_events = {
+    "Customer": {
+        "after_insert": "gravures_custom.bridge.events.on_customer_insert",
+        "on_update": "gravures_custom.bridge.events.on_customer_update",
+    },
+    "Address": {
+        "after_insert": "gravures_custom.bridge.events.on_address_insert",
+        "on_update": "gravures_custom.bridge.events.on_address_update",
+    },
+    # on_change (not on_update): closing a Sales Order uses db_set() which only
+    # fires before_change/on_change.
+    "Sales Order": {
+        "on_change": "gravures_custom.bridge.events.on_sales_order_change",
+    },
+}
+
 
 # Apps
 # ------------------
@@ -212,7 +230,8 @@ after_migrate = [
 
 scheduler_events = {
 	"hourly": [
-		"gravures_custom.api.e_invoice_recovery.recover_all_missing_logs"
+		"gravures_custom.api.e_invoice_recovery.recover_all_missing_logs",
+		"gravures_custom.bridge.reconcile.reconcile_bridge",
 	],
 }
 
