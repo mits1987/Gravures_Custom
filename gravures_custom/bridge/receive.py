@@ -288,11 +288,27 @@ def upsert_address(payload=None):
 
 	if existing:
 		doc = frappe.get_doc("Address", existing)
+		matched_by_name = body.get("name") == existing
+		if not matched_by_name:
+			# The target address was found by (address_title, address_type) and not
+			# by name, so it is a *different* document that merely shares the
+			# natural key (the source has duplicate addresses with the same
+			# title/type).  Overwriting its links would silently unlink another
+			# customer, so the links are merged and the target keeps its own
+			# is_primary_address flag.
+			skip.add("is_primary_address")
 		_set_fields(doc, "Address", body, skip=skip)
 		doc.flags.ignore_permissions = True
-		doc.links = []
-		for link in links:
-			doc.append("links", link)
+		if matched_by_name:
+			doc.links = []
+			for link in links:
+				doc.append("links", link)
+		else:
+			have = {(row.link_doctype, row.link_name) for row in (doc.get("links") or [])}
+			for link in links:
+				if (link["link_doctype"], link["link_name"]) in have:
+					continue
+				doc.append("links", link)
 		doc.save(ignore_permissions=True)
 		status = "updated"
 	else:
@@ -305,13 +321,20 @@ def upsert_address(payload=None):
 		doc.insert(ignore_permissions=True)
 		status = "created"
 
-	# keep the customer -> primary address relation in sync
+	# Keep the customer -> primary address relation in sync, but never replace a
+	# primary address the target already has: the source pushes the
+	# authoritative relation through ``set_customer_primary_address``.
 	if doc.get("is_primary_address"):
 		for link in doc.links or []:
-			if link.link_doctype == "Customer" and frappe.db.exists("Customer", link.link_name):
-				frappe.db.set_value(
-					"Customer", link.link_name, "customer_primary_address", doc.name
-				)
+			if link.link_doctype != "Customer":
+				continue
+			if not frappe.db.exists("Customer", link.link_name):
+				continue
+			if frappe.db.get_value("Customer", link.link_name, "customer_primary_address"):
+				continue
+			frappe.db.set_value(
+				"Customer", link.link_name, "customer_primary_address", doc.name
+			)
 
 	logbook.log_sync(
 		entity="Address",
@@ -363,7 +386,10 @@ def upsert_item(payload=None):
 			"message": "Item already exists on target (items are never overwritten)",
 		}
 
-	skip = {"name", "item_code", "taxes"}
+	# ``item_code`` is the naming field of an Item.  It must be copied
+	# explicitly: ``flags.name_set`` skips the autonamer, so ``Item.autoname()``
+	# never gets the chance to derive ``item_code`` from the name.
+	skip = {"name", "taxes"}
 	doc = frappe.get_doc({"doctype": "Item", "name": item_code})
 	_set_fields(doc, "Item", body, skip=skip)
 	doc.flags.ignore_permissions = True
