@@ -78,8 +78,13 @@ def _set_fields(doc, doctype, body, skip=()):
 		doc.set(fieldname, value)
 
 
-def _resolve_customer_name(name):
-	"""Map a source customer name onto the customer that exists on the target."""
+def _resolve_customer_name(name, customer_name=None):
+	"""Map a source customer name onto the customer that exists on the target.
+
+	``customer_name`` is the source's own ``customer_name`` value.  It is needed
+	when the target merged the source document into a differently named
+	record, because the target then has no document called ``name`` at all.
+	"""
 	if not name:
 		return None
 	if frappe.db.exists("Customer", name):
@@ -87,9 +92,13 @@ def _resolve_customer_name(name):
 	mapped = logbook.find_mapping("Customer", name)
 	if mapped and frappe.db.exists("Customer", mapped):
 		return mapped
-	customer_name = frappe.db.get_value("Customer", name, "customer_name")
 	if customer_name:
 		found = frappe.db.get_value("Customer", {"customer_name": customer_name}, "name")
+		if found:
+			return found
+	own_name = frappe.db.get_value("Customer", name, "customer_name")
+	if own_name:
+		found = frappe.db.get_value("Customer", {"customer_name": own_name}, "name")
 		if found:
 			return found
 	return None
@@ -353,8 +362,8 @@ def set_customer_primary_address(payload=None):
 	body = _parse(payload)
 	_authorise(body)
 
-	customer = _resolve_customer_name(body.get("customer"))
-	address = _resolve_address_name(body.get("address"))
+	customer = _resolve_customer_name(body.get("customer"), body.get("customer_name"))
+	address = _resolve_address_name(body.get("address"), body.get("address_keys"))
 	if not customer or not address:
 		return {"status": "skipped", "message": "Customer or Address not found on target"}
 	if not frappe.db.exists("Address", address):

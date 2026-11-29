@@ -120,7 +120,7 @@ def push_customer(customer):
 		try:
 			client.push_and_log(
 				"set_customer_primary_address",
-				{"customer": customer, "address": primary},
+				payload_mod.primary_address_payload(customer, primary),
 				"Customer",
 				"Customer",
 				customer,

@@ -255,6 +255,25 @@ def address_payload(doc):
 	return data
 
 
+def primary_address_payload(customer, address):
+	"""Payload for the authoritative ``Customer.customer_primary_address`` relation.
+
+	The target may have merged the source address into a differently named
+	document (same ``address_title`` + ``address_type``) and the source
+	customer into a differently named document (same ``customer_name``), so the
+	natural keys travel with the payload and the receiver can resolve the
+	target records on its own.
+	"""
+	config.assert_syncable("Customer")
+	data = {"customer": customer, "address": address}
+	if address and frappe.db.exists("Address", address):
+		address_doc = frappe.get_doc("Address", address)
+		data["address_keys"] = [address_doc.address_title, address_doc.address_type]
+	if customer and frappe.db.exists("Customer", customer):
+		data["customer_name"] = frappe.db.get_value("Customer", customer, "customer_name")
+	return data
+
+
 def item_payload(doc):
 	config.assert_syncable("Item")
 	data = {"doctype": "Item", "name": doc.name}
