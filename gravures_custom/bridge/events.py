@@ -1,5 +1,7 @@
 """Source side event handlers and push flows for the KG bridge."""
 
+import functools
+
 import frappe
 
 from gravures_custom.bridge import client, config, payload as payload_mod
@@ -15,27 +17,59 @@ def _already(key):
 	return False
 
 
+def _safe_hook(title):
+	"""Make a ``doc_events`` handler fail safe.
+
+	Frappe core dispatches ``doc_events`` handlers **without** a try/except,
+	so an exception raised here would propagate through ``insert()`` /
+	``save()`` and roll back the user's own document.  The bridge is a
+	best-effort side channel: log the error and let the transaction continue.
+	The hourly reconciler catches up with anything that was missed.
+	"""
+
+	def decorator(fn):
+		@functools.wraps(fn)
+		def wrapper(*args, **kwargs):
+			try:
+				return fn(*args, **kwargs)
+			except Exception:
+				try:
+					frappe.log_error(title=title, message=frappe.get_traceback())
+				except Exception:
+					pass
+				return None
+
+		return wrapper
+
+	return decorator
+
+
 # ---------------------------------------------------------------------------
 # doc_events
 # ---------------------------------------------------------------------------
 
 
+@_safe_hook("KG Bridge Customer Hook Failed")
 def on_customer_insert(doc, method=None):
 	_queue_customer(doc)
 
 
+@_safe_hook("KG Bridge Customer Hook Failed")
 def on_customer_update(doc, method=None):
 	_queue_customer(doc)
 
 
+@_safe_hook("KG Bridge Address Hook Failed")
 def on_address_insert(doc, method=None):
 	_queue_address(doc)
 
 
+@_safe_hook("KG Bridge Address Hook Failed")
 def on_address_update(doc, method=None):
 	_queue_address(doc)
 
 
+@_safe_hook("KG Bridge Sales Order Hook Failed")
 def on_sales_order_change(doc, method=None):
 	"""Trigger the bridge when a Sales Order is marked as Closed.
 
