@@ -28,19 +28,22 @@ def reconcile_bridge():
 
 	summary = {"retried": 0, "reconciled": 0}
 
-	# 1. retry invoices that previously failed
-	failed = frappe.get_all(
+	# 1. retry invoices that previously failed or were refused
+	pending = frappe.get_all(
 		"KG Bridge Sync Log",
-		filters={"status": "Failed", "entity": "Sales Invoice"},
+		filters={"status": ["in", ("Failed", "Mismatch")], "entity": "Sales Invoice"},
 		fields=["name", "source_docname", "retry_count"],
 		order_by="creation desc",
-		limit=batch,
+		limit=batch * 3,
 	)
-	for row in failed:
+	retried_orders = set()
+	for row in pending:
+		sales_order = row.source_docname
+		if not sales_order or sales_order in retried_orders:
+			continue
 		if frappe.utils.cint(row.retry_count) >= MAX_RETRIES:
 			continue
-		sales_order = row.source_docname
-		if not sales_order or not frappe.db.exists("Sales Order", sales_order):
+		if not frappe.db.exists("Sales Order", sales_order):
 			continue
 		frappe.db.set_value(
 			"KG Bridge Sync Log", row.name, "retry_count", frappe.utils.cint(row.retry_count) + 1
@@ -51,6 +54,7 @@ def reconcile_bridge():
 			timeout=900,
 			sales_order=sales_order,
 		)
+		retried_orders.add(sales_order)
 		summary["retried"] += 1
 
 	# 2. closed Sales Orders that never produced an invoice on the target
@@ -72,7 +76,15 @@ def reconcile_bridge():
 			where l.source_doctype = 'Sales Order'
 			  and l.source_docname = so.name
 			  and l.entity = 'Sales Invoice'
-			  and l.status = 'Success'
+			  and l.status in ('Success', 'Skipped')
+		  )
+		  and not exists (
+			select 1 from `tabKG Bridge Sync Log` l2
+			where l2.source_doctype = 'Sales Order'
+			  and l2.source_docname = so.name
+			  and l2.entity = 'Sales Invoice'
+			  and l2.status in ('Failed', 'Mismatch')
+			  and l2.retry_count >= %(max_retries)s
 		  )
 		order by so.modified asc
 		limit %(limit)s
@@ -82,6 +94,7 @@ def reconcile_bridge():
 			"cutoff": cutoff,
 			"modified_cutoff": modified_cutoff,
 			"limit": batch,
+			"max_retries": MAX_RETRIES,
 		},
 		as_dict=True,
 	)

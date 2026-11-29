@@ -6,8 +6,8 @@ Run on the **source** site::
 
 Only records that are missing on the target are pushed.  ``update_existing``
 can be used to refresh masters that already exist there (the source stays
-authoritative).  Items are never updated on the target - that would undo the
-deliberate 0% tax configuration of the krunal_test sandbox.
+authoritative).  Items follow the source as well, except for the tax
+template of an item that is pinned on the target.
 """
 
 import frappe
@@ -40,8 +40,10 @@ def backfill_master_data(update_existing=False, entities=None):
 
 		for name in names:
 			if entity == "Item":
-				# items are never overwritten on the target
-				if name in existing:
+				# An item that already exists on the target is only pushed
+				# when the caller asked for an update; the receiver keeps the
+				# tax template of a pinned item untouched.
+				if name in existing and not update_existing:
 					skipped += 1
 					continue
 			elif not update_existing and name in existing:

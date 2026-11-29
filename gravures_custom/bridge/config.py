@@ -100,6 +100,48 @@ def get_jobtypes():
 	return tuple(values) or DEFAULT_JOBTYPES
 
 
+def get_zero_tax_template():
+	"""The Item Tax Template the target pins on every Sales Order row.
+
+	An Item's own tax template decides whether a Sales Order row is taxed:
+	ERPNext derives the row template from the Item when the row does not
+	carry one, and the row's template is what the tax amounts are built
+	from.  Pinning the template on the row therefore makes the target's
+	0% invoice a property of the bridge instead of a property of the item
+	master, so the item master is free to be identical on both sites.
+	"""
+	settings = get_settings()
+	return ((settings.target_zero_tax_template if settings else "") or "").strip()
+
+
+def get_pinned_tax_items():
+	"""Items whose tax template on the target is never overwritten.
+
+	The target's 0% configuration is deliberate: some items on the target
+	carry a nil-rated template that the source charges GST on.  Pinning
+	those items keeps that configuration while the rest of the item master
+	follows the source.
+	"""
+	settings = get_settings()
+	raw = (settings.target_pinned_tax_items if settings else "") or ""
+	values = [part.strip() for part in raw.replace("\n", ",").split(",") if part.strip()]
+	return tuple(values)
+
+
+def get_invoice_naming_series():
+	"""The naming series the target uses for the invoices raised by the bridge.
+
+	The bridge invoices get a series of their own (``C.ABBR./.FYC./.#`` ->
+	``CKG/2627/1``) so that they can never be mistaken for one of the site's
+	own invoices (``KG/2627/1``) and so that the job type they belong to is
+	visible in the name.  The ``FYC`` part is the financial year of the
+	document, so the series rolls over on its own.  An empty setting falls
+	back to the site's default series.
+	"""
+	settings = get_settings()
+	return ((settings.target_invoice_naming_series if settings else "") or "").strip()
+
+
 def is_active_source():
 	"""True only on the site that is explicitly configured as the bridge source."""
 	if not getattr(frappe.local, "site", None):

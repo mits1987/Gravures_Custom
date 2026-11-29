@@ -375,10 +375,13 @@ def set_customer_primary_address(payload=None):
 
 @frappe.whitelist()
 def upsert_item(payload=None):
-	"""Create an item on the target.  Existing items are never modified.
+	"""Create or update an item on the target.
 
-	Items carry the tax template, so updating them would undo the deliberate
-	0% tax configuration of the krunal_test sandbox.
+	The source stays authoritative for the item master, so an item that
+	drifted on the target is brought back in line.  The tax template of a
+	*pinned* item is never overwritten: the target's nil-rated tax
+	configuration on the engraving items is deliberate and must survive an
+	item sync.
 	"""
 	body = _parse(payload)
 	_authorise(body)
@@ -389,11 +392,7 @@ def upsert_item(payload=None):
 		frappe.throw(_("item_code is required"))
 
 	if frappe.db.exists("Item", item_code):
-		return {
-			"status": "skipped",
-			"name": item_code,
-			"message": "Item already exists on target (items are never overwritten)",
-		}
+		return _update_existing_item(item_code, body)
 
 	# ``item_code`` is the naming field of an Item.  It must be copied
 	# explicitly: ``flags.name_set`` skips the autonamer, so ``Item.autoname()``
@@ -417,6 +416,80 @@ def upsert_item(payload=None):
 		source_site=body.get("_source_site"),
 	)
 	return {"status": "created", "name": doc.name, "source_name": body.get("name")}
+
+
+def _update_existing_item(item_code, body):
+	"""Bring an existing target item back in line with the source."""
+	doc = frappe.get_doc("Item", item_code)
+	settings = config.get_settings()
+
+	if not config.flag(settings, "update_existing_items", True):
+		return {
+			"status": "skipped",
+			"name": item_code,
+			"message": "Item already exists on target and item updates are switched off",
+		}
+
+	pinned = item_code in config.get_pinned_tax_items()
+	changed = []
+
+	# The target's meta decides what may be written: a field the target does
+	# not have, a Link that does not resolve there and a Select value outside
+	# the target's options are all skipped, exactly as on creation.
+	for fieldname, field in _meta_field_map("Item").items():
+		if fieldname in ("name", "item_code", "company"):
+			continue
+		if field.fieldtype in ("Table", "Table MultiSelect"):
+			continue
+		if fieldname not in body:
+			continue
+		value = body[fieldname]
+		if value is None:
+			continue
+		if field.fieldtype == "Link":
+			if not frappe.db.exists(field.options, value):
+				continue
+		elif field.fieldtype == "Select":
+			options = [option for option in (field.options or "").split("\n") if option]
+			if options and value not in options:
+				continue
+		if doc.get(fieldname) != value:
+			changed.append(fieldname)
+			doc.set(fieldname, value)
+
+	# The tax rows live in the Item Tax child table.
+	incoming = body.get("taxes") or []
+	if incoming and not pinned:
+		current = {(row.item_tax_template, row.tax_category): row for row in doc.taxes}
+		wanted = {(row.get("item_tax_template"), row.get("tax_category")): row for row in incoming}
+		if set(current) != set(wanted):
+			changed.append("taxes")
+			for row in list(doc.taxes):
+				doc.remove(row)
+			for row in incoming:
+				doc.append("taxes", {k: v for k, v in row.items() if k in payload_mod.ITEM_TAX_FIELDS})
+
+	if not changed:
+		return {
+			"status": "skipped",
+			"name": item_code,
+			"message": "Item on target already matches the source",
+		}
+
+	doc.flags.ignore_permissions = True
+	doc.save(ignore_permissions=True)
+
+	logbook.log_sync(
+		entity="Item",
+		source_doctype="Item",
+		source_docname=body.get("name") or item_code,
+		target_doctype="Item",
+		target_docname=doc.name,
+		status="Success",
+		details={"updated": changed, "tax_template_pinned": pinned},
+		source_site=body.get("_source_site"),
+	)
+	return {"status": "updated", "name": doc.name, "fields": changed}
 
 
 @frappe.whitelist()
@@ -518,6 +591,15 @@ def upsert_sales_order(payload=None):
 	for row in body.get("custom_color_details") or []:
 		doc.append("custom_color_details", dict(row))
 
+	# The row's tax template is what decides whether the row is taxed: ERPNext
+	# builds the tax amounts from it, and derives it from the Item when the
+	# row does not carry one.  Pinning it here makes the target's 0% invoice
+	# a property of the bridge rather than of the target's item master.
+	zero_tax_template = config.get_zero_tax_template()
+	if zero_tax_template:
+		for row in doc.items:
+			row.item_tax_template = zero_tax_template
+
 	doc.insert(ignore_permissions=True)
 	_advance_series(doc)
 	doc.submit()
@@ -540,22 +622,210 @@ def upsert_sales_order(payload=None):
 	}
 
 
-def _existing_invoice(sales_order):
-	"""Return the invoice (draft or submitted) already linked to a Sales Order."""
+def _find_invoices(sales_order):
+	"""Return every invoice that already belongs to a Sales Order.
+
+	Two links are inspected, because either one can be missing:
+
+	* ``Sales Invoice Item.sales_order`` - set by ERPNext whenever an invoice
+	  is made from an order.  It survives the deletion of the order itself.
+	* ``Sales Invoice Item.so_detail`` -> ``Sales Order Item.parent`` - the
+	  row level link.  It is lost when the order and its rows are deleted.
+
+	A draft, a submitted *and* a cancelled invoice all count as "already
+	invoiced": the bridge never raises a second invoice for the same order.
+	"""
 	rows = frappe.db.sql(
 		"""
-		select distinct si.name, si.docstatus
+		select distinct si.name, si.docstatus, si.grand_total
 		from `tabSales Invoice` si
 		join `tabSales Invoice Item` sii on sii.parent = si.name
-		join `tabSales Order Item` soi on soi.name = sii.so_detail
-		where soi.parent = %s
+		where sii.sales_order = %s
+		   or sii.so_detail in (
+				select name from `tabSales Order Item` where parent = %s
+		   )
+		order by si.creation asc
 		""",
-		(sales_order,),
+		(sales_order, sales_order),
 		as_dict=True,
 	)
-	if not rows:
+	return rows
+
+
+def _find_invoice(sales_order):
+	"""Return the invoice that already belongs to a Sales Order, if any.
+
+	The lookup is by ERPNext's own link: the bridge creates the order on the
+	target first and then makes the invoice from that local order, so the
+	invoice points back at it (``Sales Invoice Item.sales_order`` and the row
+	level ``so_detail``).  An invoice that was created by hand on the target
+	is found the same way, so the bridge never adds a second one.
+	"""
+	rows = _find_invoices(sales_order)
+	return rows[0] if rows else None
+
+
+def _bridge_naming_series(invoice):
+	"""Put the invoice on the bridge's own naming series.
+
+	The bridge invoices are numbered with a series of their own - the default
+	``C.ABBR./.FYC./.#`` produces ``CKG/2627/1`` while the site's own series
+	produces ``KG/2627/1``.  The C in front makes it obvious that the
+	invoice belongs to a CFAB / CSUP / CFOC order that came over the bridge.
+
+	The series is applied even when the site does not offer it in the
+	``naming_series`` dropdown: Frappe does not validate that field, so the
+	number is still correct, and an invoice that is quietly named like one
+	of the site's own invoices would be worse than a blank dropdown.  The
+	missing option is reported in the sync log so that it can be added to
+	``Document Naming Settings``.
+	"""
+	series = config.get_invoice_naming_series()
+	if not series:
 		return None
-	return rows[0]
+
+	invoice.naming_series = series
+
+	options = frappe.get_meta("Sales Invoice").get_naming_series_options()
+	if series not in options:
+		logbook.log_sync(
+			entity="Sales Invoice",
+			source_doctype="Sales Order",
+			source_docname=invoice.get("sales_order") or "",
+			target_doctype="Sales Invoice",
+			target_docname="",
+			status="Skipped",
+			error=(
+				f"naming series {series!r} is not offered on this site - add it to "
+				f"Document Naming Settings so that it shows in the dropdown."
+			),
+		)
+
+	return series
+
+
+def _lock_sales_order(sales_order):
+	"""Serialise the invoice creation of one Sales Order.
+
+	``SELECT ... FOR UPDATE`` takes a row lock on the target order and holds
+	it until the request commits.  Two concurrent pushes (for example the
+	event hook and the hourly reconciler) block here until the first one has
+	finished, so the second one sees the invoice the first one created and
+	does not create a second one.
+
+	The transaction that is open so far is closed before the lock is taken.
+	That matters: MariaDB reads in REPEATABLE READ mode work on a snapshot
+	that is fixed when the transaction takes its first reading, so without
+	the commit the lookup that follows the lock would still look at the world
+	as it was before the other push had committed - and the invoice it had
+	just created would stay invisible.
+	"""
+	frappe.db.commit()
+	frappe.db.sql(
+		"select name from `tabSales Order` where name = %s for update",
+		(sales_order,),
+	)
+
+
+def _tax_mismatch(invoice):
+	"""Return a reason when the invoice carries tax, else ``None``."""
+	# ``total_taxes_and_charges`` is the only tax total a v16 Sales Invoice
+	# carries.  The row amounts are looked at as well, so that a tax row that
+	# was not rolled up cannot slip through unnoticed - but only the larger
+	# of the two is used, because a mapped invoice can carry the same tax row
+	# twice (once from the order and once from its own calculation).
+	rolled_up = frappe.utils.flt(invoice.total_taxes_and_charges)
+	rows_total = sum(frappe.utils.flt(row.tax_amount) for row in invoice.get("taxes") or [])
+	charged = max(rolled_up, rows_total)
+	if abs(charged) <= 0.01:
+		return None
+
+	# Name the rows that carry the tax.  A row whose tax template is not
+	# valid for its item is put back to the item's own template by ERPNext,
+	# so the operator is told exactly which item has to be pinned on the
+	# target.
+	templates = config.get_zero_tax_template()
+	offenders = []
+	for row in invoice.get("items") or []:
+		template = row.get("item_tax_template")
+		if template and template != templates:
+			offenders.append(f"{row.get('item_code')} ({template})")
+	hint = ""
+	if offenders:
+		hint = (
+			f" Items that could not be pinned to {templates or 'the nil-rated template'}: "
+			f"{', '.join(offenders)}."
+		)
+
+	return (
+		f"target invoice carries {charged} of tax - refusing to submit. "
+		f"Check the zero tax template ({templates or 'not set'}) "
+		f"and the item tax templates on the target.{hint}"
+	)
+
+
+def _reuse_invoice(existing, sales_order, source_sales_order, source_site, settings, submit_invoice, body):
+	"""Handle a Sales Order that already has an invoice.
+
+	Never a second invoice: a draft is submitted, a submitted invoice is left
+	alone and a cancelled one is reported for a human to look at.
+	"""
+	if existing.docstatus == 0 and submit_invoice:
+		doc = frappe.get_doc("Sales Invoice", existing.name)
+		doc.flags.ignore_permissions = True
+
+		# the tax guard applies to a draft exactly as it does to a new one
+		reason = _tax_mismatch(doc)
+		if reason:
+			# the draft was never submitted, so it is removed: a later retry
+			# can then start over with a clean invoice
+			frappe.delete_doc("Sales Invoice", doc.name, force=True, ignore_permissions=True)
+			logbook.log_sync(
+				entity="Sales Invoice",
+				source_doctype="Sales Order",
+				source_docname=sales_order,
+				target_doctype="Sales Invoice",
+				target_docname=existing.name,
+				status="Mismatch",
+				error=reason,
+				source_site=source_site,
+			)
+			return {"status": "mismatch", "name": existing.name, "message": reason}
+
+		doc.submit()
+		return {
+			"status": "updated",
+			"name": doc.name,
+			"grand_total": doc.grand_total,
+			"message": "Existing draft invoice submitted",
+		}
+
+	if existing.docstatus == 2:
+		# A cancelled invoice is not replaced automatically: that would put a
+		# second invoice document in front of a reviewer.  It is reported so
+		# that a human can decide.
+		message = (
+			f"Invoice {existing.name} for this Sales Order was cancelled on the target - "
+			f"no second invoice was raised. Delete the cancelled invoice on the target "
+			f"if a new one is needed."
+		)
+		logbook.log_sync(
+			entity="Sales Invoice",
+			source_doctype="Sales Order",
+			source_docname=sales_order,
+			target_doctype="Sales Invoice",
+			target_docname=existing.name,
+			status="Skipped",
+			error=message,
+			source_site=source_site,
+		)
+		return {"status": "skipped", "name": existing.name, "message": message}
+
+	return {
+		"status": "skipped",
+		"name": existing.name,
+		"message": "Invoice already exists for this Sales Order",
+	}
 
 
 def _compare_expected(doc, expected):
@@ -586,26 +856,20 @@ def create_invoice_from_sales_order(payload=None):
 	if not frappe.db.exists("Sales Order", sales_order):
 		return {"status": "skipped", "message": f"Sales Order {sales_order} not found on target"}
 
-	existing = _existing_invoice(sales_order)
 	settings = config.get_settings()
 	submit_invoice = config.flag(settings, "submit_invoice", True)
+	source_sales_order = body.get("source_sales_order") or sales_order
+	source_site = body.get("_source_site") or ""
 
+	# Take the row lock *before* looking for an existing invoice.  Two
+	# concurrent pushes (the event hook and the hourly reconciler, or a retry
+	# racing the first attempt) block here until the first one has committed,
+	# so the second one sees the invoice the first one created.
+	_lock_sales_order(sales_order)
+
+	existing = _find_invoice(sales_order)
 	if existing:
-		if existing.docstatus == 0 and submit_invoice:
-			doc = frappe.get_doc("Sales Invoice", existing.name)
-			doc.flags.ignore_permissions = True
-			doc.submit()
-			return {
-				"status": "updated",
-				"name": doc.name,
-				"grand_total": doc.grand_total,
-				"message": "Existing draft invoice submitted",
-			}
-		return {
-			"status": "skipped",
-			"name": existing.name,
-			"message": "Invoice already exists for this Sales Order",
-		}
+		return _reuse_invoice(existing, sales_order, source_sales_order, source_site, settings, submit_invoice, body)
 
 	doc = frappe.get_doc("Sales Order", sales_order)
 	mismatch = _compare_expected(doc, body.get("expected") or {})
@@ -626,6 +890,32 @@ def create_invoice_from_sales_order(payload=None):
 
 	invoice = frappe.get_doc(make_sales_invoice(source_name=sales_order))
 	invoice.flags.ignore_permissions = True
+
+	# The bridge invoices get a naming series of their own ("CKG/2627/1"
+	# instead of the site's own "KG/2627/1"), so that a bridge invoice can
+	# never be mistaken for a manual one and the job type it belongs to is
+	# visible in the number.
+	_bridge_naming_series(invoice)
+
+	# The target's invoices are nil-rated.  A taxed invoice is never submitted:
+	# it would be a real tax liability on the wrong entity, so the run stops
+	# here and the reason is written to the sync log for a human to look at.
+	require_zero_tax = config.flag(settings, "target_require_zero_tax", True)
+	if require_zero_tax:
+		reason = _tax_mismatch(invoice)
+		if reason:
+			logbook.log_sync(
+				entity="Sales Invoice",
+				source_doctype="Sales Order",
+				source_docname=sales_order,
+				target_doctype="Sales Invoice",
+				target_docname=invoice.name,
+				status="Mismatch",
+				error=reason,
+				source_site=body.get("_source_site"),
+			)
+			return {"status": "mismatch", "name": invoice.name, "message": reason}
+
 	if submit_invoice:
 		invoice.submit()
 

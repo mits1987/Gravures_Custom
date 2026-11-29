@@ -28,8 +28,15 @@
     "column_break_2",
     "update_existing_customers",
     "update_existing_addresses",
+    "update_existing_items",
     "reconcile_lookback_days",
     "reconcile_batch_size",
+    "section_target_tax",
+    "target_zero_tax_template",
+    "target_pinned_tax_items",
+    "column_break_3",
+    "target_require_zero_tax",
+    "target_invoice_naming_series",
     "section_inbound",
     "accept_inbound",
     "inbound_token",
@@ -177,6 +184,13 @@
       "default": "1"
     },
     {
+      "fieldname": "update_existing_items",
+      "fieldtype": "Check",
+      "label": "Update Existing Items",
+      "default": "1",
+      "description": "Keep the item master on the target identical to the source. The tax template of a pinned item is never overwritten."
+    },
+    {
       "fieldname": "reconcile_lookback_days",
       "fieldtype": "Int",
       "label": "Reconcile Lookback (days)",
@@ -187,6 +201,43 @@
       "fieldtype": "Int",
       "label": "Reconcile Batch Size",
       "default": "25"
+    },
+    {
+      "fieldname": "section_target_tax",
+      "fieldtype": "Section Break",
+      "label": "Target tax configuration"
+    },
+    {
+      "fieldname": "target_zero_tax_template",
+      "fieldtype": "Link",
+      "label": "Zero Tax Template (Target)",
+      "options": "Item Tax Template",
+      "description": "Pinned on every Sales Order row the target receives, so the invoice is charged at 0% whatever tax template the item carries on the target."
+    },
+    {
+      "fieldname": "target_pinned_tax_items",
+      "fieldtype": "Data",
+      "label": "Pinned Tax Items (Target)",
+      "description": "Comma separated item codes whose tax template on the target is never overwritten by an item sync. Leave empty to let the source tax template win."
+    },
+    {
+      "fieldname": "column_break_3",
+      "fieldtype": "Column Break",
+      "label": "Tax checks"
+    },
+    {
+      "fieldname": "target_require_zero_tax",
+      "fieldtype": "Check",
+      "label": "Refuse Taxed Target Invoices",
+      "default": "1",
+      "description": "Never submit a target invoice that carries tax. A taxed invoice is logged as a failure for a human to look at."
+    },
+    {
+      "fieldname": "target_invoice_naming_series",
+      "fieldtype": "Data",
+      "label": "Bridge Invoice Naming Series (Target)",
+      "default": "C.ABBR./.FYC./.#",
+      "description": "Naming series the target uses for the invoices raised by the bridge. The default produces CKG/2627/1 - a C in front of the company's own KG/2627/1 series, so a bridge invoice can never be mistaken for a manual one. FYC is the financial year of the document, so the series rolls over on its own. Leave empty to use the site's default series."
     },
     {
       "fieldname": "section_inbound",

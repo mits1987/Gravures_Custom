@@ -24,6 +24,15 @@ override_whitelisted_methods = {
     "frappe.desk.doctype.number_card.number_card.get_result": "gravures_custom.overrides.number_card_get_result",
 }
 
+# A naming series part that resolves to the financial year of the document as
+# two two digit years without a dash ("2627" for 2026-2027).  It lets the
+# site's own invoice numbering (".ABBR./.FYC./.#" -> "KG/2627/976") roll over
+# automatically when the financial year changes, without the dash that
+# ERPNext's own FY / TFY variables would add.
+naming_series_variables = {
+    "FYC": "gravures_custom.bridge.naming.parse_fiscal_year_variable",
+}
+
 fixtures = [
     {
         "dt": "Custom Field",
@@ -67,6 +76,11 @@ doc_events = {
     "Address": {
         "after_insert": "gravures_custom.bridge.events.on_address_insert",
         "on_update": "gravures_custom.bridge.events.on_address_update",
+    },
+    # Items follow the source so the item master on the target stays
+    # identical. The target's tax template of a pinned item is left alone.
+    "Item": {
+        "on_update": "gravures_custom.bridge.events.on_item_update",
     },
     # on_change (not on_update): closing a Sales Order uses db_set() which only
     # fires before_change/on_change.

@@ -127,15 +127,24 @@ def push_and_log(method, body, entity, source_doctype, source_docname, target_do
 		raise
 
 	status = result.get("status") or "Success"
-	if status == "created":
-		status = "Success"
+	# The target answers with a lower case status.  It has to be mapped onto
+	# the statuses of the sync log, otherwise a refusal ("mismatch") would
+	# be recorded as a success and nobody would ever look at it.
+	status = {
+		"created": "Success",
+		"updated": "Success",
+		"success": "Success",
+		"skipped": "Skipped",
+		"mismatch": "Mismatch",
+		"failed": "Failed",
+	}.get(str(status).lower(), "Success")
 	logbook.log_sync(
 		entity=entity,
 		source_doctype=source_doctype,
 		source_docname=source_docname,
 		target_doctype=target_doctype or source_doctype,
 		target_docname=result.get("name"),
-		status=status if status in logbook.STATUSES else "Success",
+		status=status,
 		error=result.get("message"),
 		details=result,
 	)

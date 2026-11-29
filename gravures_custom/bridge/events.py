@@ -69,6 +69,23 @@ def on_address_update(doc, method=None):
 	_queue_address(doc)
 
 
+@_safe_hook("KG Bridge Item Hook Failed")
+def on_item_update(doc, method=None):
+	"""Keep the item master on the target identical to the source."""
+	if not config.is_active_source():
+		return
+	settings = config.get_settings()
+	if not config.flag(settings, "sync_items", True):
+		return
+	frappe.enqueue(
+		"gravures_custom.bridge.events.push_item",
+		queue="default",
+		timeout=300,
+		enqueue_after_commit=True,
+		item=doc.name,
+	)
+
+
 @_safe_hook("KG Bridge Sales Order Hook Failed")
 def on_sales_order_change(doc, method=None):
 	"""Trigger the bridge when a Sales Order is marked as Closed.
@@ -212,6 +229,13 @@ def _push_address_record(address):
 		_push_address_record(address)
 
 
+def push_item(item):
+	"""Push a single item to the target."""
+	if not config.is_active_source():
+		return
+	_push_item_record(item)
+
+
 def _push_item_record(item_code):
 	if not item_code or _already(f"Item:{item_code}"):
 		return
@@ -243,9 +267,50 @@ def _push_drawing_record(drawing):
 
 
 def push_closed_sales_order(sales_order):
-	"""Sync a closed Sales Order to the target and raise the invoice there."""
+	"""Sync a closed Sales Order to the target and raise the invoice there.
+
+	Only one push per Sales Order runs at a time.  The target refuses to
+	raise a second invoice for the same order even without this lock, but
+	serialising the pushes keeps a retry, the hourly reconciler and the
+	event hook from doing the same work twice at the same time.
+	"""
 	if not config.is_active_source():
 		return
+
+	if not _acquire_push_lock(sales_order):
+		return {
+			"status": "skipped",
+			"message": f"another push for Sales Order {sales_order} is still running",
+		}
+	try:
+		return _push_closed_sales_order(sales_order)
+	finally:
+		_release_push_lock(sales_order)
+
+
+def _acquire_push_lock(sales_order, timeout=300):
+	"""Take a short lived lock for one Sales Order.
+
+	Best effort: if Redis is unavailable the push goes ahead, because the
+	target is the one that guards against a duplicate invoice.
+	"""
+	lock_key = frappe.cache.make_key(f"kg-bridge-push:{sales_order}")
+	try:
+		return bool(frappe.cache.set(name=lock_key, value="1", nx=True, ex=timeout))
+	except Exception:
+		return True
+
+
+def _release_push_lock(sales_order):
+	lock_key = frappe.cache.make_key(f"kg-bridge-push:{sales_order}")
+	try:
+		frappe.cache.delete(lock_key)
+	except Exception:
+		pass
+
+
+def _push_closed_sales_order(sales_order):
+	"""Do the actual work of :func:`push_closed_sales_order`."""
 	settings = config.get_settings()
 	doc = frappe.get_doc("Sales Order", sales_order)
 
@@ -293,7 +358,11 @@ def push_closed_sales_order(sales_order):
 
 	return client.push_and_log(
 		"create_invoice_from_sales_order",
-		{"sales_order": target_so, "expected": expected},
+		{
+			"sales_order": target_so,
+			"source_sales_order": doc.name,
+			"expected": expected,
+		},
 		"Sales Invoice",
 		"Sales Order",
 		doc.name,
