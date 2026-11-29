@@ -1,0 +1,140 @@
+{
+ "app": "gravures_custom",
+ "charts": [],
+ "content": "[{\"id\":\"kgHeader01\",\"type\":\"header\",\"data\":{\"text\":\"<span class=\\\"h4\\\"><b>Gravures</b></span>\",\"col\":12}},{\"id\":\"kgIntro001\",\"type\":\"paragraph\",\"data\":{\"text\":\"Engraving production, dispatch and the Kreativ Gravures data bridge.\",\"col\":12}},{\"id\":\"kgCardProd\",\"type\":\"card\",\"data\":{\"card_name\":\"Production\",\"col\":4}},{\"id\":\"kgCardBrdg\",\"type\":\"card\",\"data\":{\"card_name\":\"Bridge\",\"col\":4}},{\"id\":\"kgCardRpts\",\"type\":\"card\",\"data\":{\"card_name\":\"Dispatch Reports\",\"col\":4}}]",
+ "creation": "2026-11-29 00:00:00.000000",
+ "custom_blocks": [],
+ "docstatus": 0,
+ "doctype": "Workspace",
+ "for_user": "",
+ "hide_custom": 1,
+ "icon": "hammer",
+ "idx": 0,
+ "is_hidden": 0,
+ "label": "Gravures Custom",
+ "links": [
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Production",
+   "link_count": 1,
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Card Break"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Graphics Work",
+   "link_count": 0,
+   "link_to": "Graphics Work",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Bridge",
+   "link_count": 2,
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Card Break"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "KG Bridge Settings",
+   "link_count": 0,
+   "link_to": "KG Bridge Settings",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "KG Bridge Sync Log",
+   "link_count": 0,
+   "link_to": "KG Bridge Sync Log",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Dispatch Reports",
+   "link_count": 5,
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Card Break"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 1,
+   "label": "Dispatch By Jobtype",
+   "link_count": 0,
+   "link_to": "Dispatch By Jobtype",
+   "link_type": "Report",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 1,
+   "label": "Dispatch with Details",
+   "link_count": 0,
+   "link_to": "Dispatch with Details",
+   "link_type": "Report",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 1,
+   "label": "Dispatch Monthly Jobtype",
+   "link_count": 0,
+   "link_to": "Dispatch Monthly Jobtype",
+   "link_type": "Report",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 1,
+   "label": "Dispatch Monthly Customer",
+   "link_count": 0,
+   "link_to": "Dispatch Monthly Customer",
+   "link_type": "Report",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 1,
+   "label": "Dispatch By Custom_Closed",
+   "link_count": 0,
+   "link_to": "Dispatch By Custom_Closed",
+   "link_type": "Report",
+   "onboard": 0,
+   "type": "Link"
+  }
+ ],
+ "modified": "2026-11-29 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Gravures Custom",
+ "name": "Gravures Custom",
+ "number_cards": [],
+ "owner": "Administrator",
+ "parent_page": "",
+ "public": 1,
+ "quick_lists": [],
+ "restrict_to_domain": "",
+ "roles": [],
+ "sequence_id": 0.0,
+ "shortcuts": [],
+ "standard": 1,
+ "title": "Gravures Custom",
+ "type": "Workspace"
+}

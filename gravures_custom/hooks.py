@@ -1,9 +1,23 @@
 app_name = "gravures_custom"
-app_title = "Gravures Custom"
+# "Gravures" rather than "Gravures Custom": the apps screen clips a long
+# title to an ellipsis, and the tile reads better short. The module keeps the
+# longer name.
+app_title = "Gravures"
 app_publisher = "Mitesh"
-app_description = "GC"
+app_description = "Gravure engraving production, dispatch and the Kreativ Gravures data bridge"
 app_email = "info@kreativ.com"
 app_license = "license"
+
+# The app's mark on the apps screen. A plain SVG in `public/` is served from
+# `/assets/gravures_custom/` through the symlink `sites/assets/gravures_custom`
+# points at, so it needs no build step.
+app_logo_url = "/assets/gravures_custom/img/gravures-logo.svg"
+
+# Where the app's tile leads: the "Gravures Custom" workspace, which lists the
+# app's doctypes and its dispatch reports. The workspace is named after the
+# module, so its URL segment is the shell's segment too and the address bar
+# stays `/desk/gravures-custom`.
+app_home = "/desk/gravures-custom"
 
 override_whitelisted_methods = {
     "frappe.core.doctype.user.user.switch_theme": "gravures_custom.overrides.switch_theme",
@@ -78,6 +92,22 @@ doc_events = {
 # 	}
 # ]
 
+# The app tile on the apps (desktop) screen and in the sidebar's app switcher.
+# `logo` is read as a plain string here, unlike the `app_logo_url` hook, which
+# the desk reads as a list.
+add_to_apps_screen = [
+	{
+		"name": app_name,
+		"logo": app_logo_url,
+		"title": app_title,
+		"route": app_home,
+		# A tile that leads nowhere is worse than no tile: the check asks
+		# whether this user can read anything the app opens on.
+		"has_permission": "gravures_custom.api.permission.check_app_permission",
+		"sequence_id": 3,
+	}
+]
+
 # Includes in <head>
 # ------------------
 
@@ -87,7 +117,9 @@ app_include_css = "/assets/gravures_custom/css/kreativ_theme.css"
 # Frappe v16 include_script() does NOT auto-append a version query, so we add it manually.
 app_include_js = [
     "/assets/gravures_custom/js/kreativ_theme_toggle.js?v=20260720",
-    "/assets/gravures_custom/js/kg_desk_filter.js",
+    # Renamed from kg_desk_filter.js: the old name is cached for a year at the
+    # edge, so a change to it would never reach a browser that had seen it.
+    "/assets/gravures_custom/js/kg_desk_filter_v2.js",
     "/assets/gravures_custom/js/print_guard.js?v=20260831",
 ]
 

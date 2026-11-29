@@ -1,0 +1,22 @@
+{
+ "app": "gravures_custom",
+ "creation": "2026-11-29 00:00:00.000000",
+ "docstatus": 0,
+ "doctype": "Dock",
+ "idx": 0,
+ "items": [
+  {
+   "added": 0,
+   "hidden": 0,
+   "icon": "hammer",
+   "link_to": "Gravures Custom",
+   "link_type": "Sidebar",
+   "title": "Gravures Custom"
+  }
+ ],
+ "modified": "2026-11-29 12:00:00.000000",
+ "modified_by": "Administrator",
+ "name": "gravures_custom",
+ "owner": "Administrator",
+ "standard": 1
+}
