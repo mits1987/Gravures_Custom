@@ -249,6 +249,9 @@ def upsert_customer(payload=None):
 		existing = frappe.db.get_value("Customer", {"customer_name": customer_name}, "name")
 
 	skip = {"name", "customer_primary_address", "links"}
+	dropped = _unusable_customer_group(body)
+	if dropped:
+		skip.add("customer_group")
 	if existing:
 		doc = frappe.get_doc("Customer", existing)
 		_set_fields(doc, "Customer", body, skip=skip)
@@ -270,9 +273,41 @@ def upsert_customer(payload=None):
 		target_doctype="Customer",
 		target_docname=doc.name,
 		status="Success",
+		error=dropped,
 		source_site=body.get("_source_site"),
 	)
 	return {"status": status, "name": doc.name, "source_name": body.get("name")}
+
+
+def _unusable_customer_group(body):
+	"""Describe a customer group that the target cannot accept.
+
+	``customer_group`` is optional on the Customer doctype, but ERPNext
+	refuses to save a customer whose group is a *group-type* - a node with
+	``is_group = 1``, such as the tree root "All Customer Groups".  A group
+	that does not exist on the target is refused by the link validation.
+
+	Neither is worth losing a whole customer over (name, contact details,
+	addresses and everything else), so the field is left alone on the
+	target and the reason is written to the sync log.  The customer keeps
+	its group on the source.
+	"""
+	group = body.get("customer_group")
+	if not group:
+		return None
+
+	row = frappe.db.get_value("Customer Group", group, ["name", "is_group"], as_dict=True)
+	if not row:
+		return (
+			f"customer group {group!r} does not exist on the target - the customer "
+			f"was synced without it."
+		)
+	if row.is_group:
+		return (
+			f"customer group {group!r} is a group-type on the target - the customer "
+			f"was synced without it."
+		)
+	return None
 
 
 @frappe.whitelist()
