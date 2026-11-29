@@ -248,19 +248,18 @@ def upsert_customer(payload=None):
 	elif customer_name:
 		existing = frappe.db.get_value("Customer", {"customer_name": customer_name}, "name")
 
-	skip = {"name", "customer_primary_address", "links"}
-	dropped = _unusable_customer_group(body)
-	if dropped:
-		skip.add("customer_group")
+	skip = {"name", "customer_primary_address", "links", "customer_group"}
 	if existing:
 		doc = frappe.get_doc("Customer", existing)
 		_set_fields(doc, "Customer", body, skip=skip)
+		_clear_customer_group(doc)
 		doc.flags.ignore_permissions = True
 		doc.save(ignore_permissions=True)
 		status = "updated"
 	else:
 		doc = frappe.get_doc({"doctype": "Customer", "name": body.get("name") or customer_name})
 		_set_fields(doc, "Customer", body, skip=skip)
+		_clear_customer_group(doc)
 		doc.flags.ignore_permissions = True
 		doc.flags.name_set = True
 		doc.insert(ignore_permissions=True)
@@ -273,41 +272,25 @@ def upsert_customer(payload=None):
 		target_doctype="Customer",
 		target_docname=doc.name,
 		status="Success",
-		error=dropped,
 		source_site=body.get("_source_site"),
 	)
 	return {"status": status, "name": doc.name, "source_name": body.get("name")}
 
 
-def _unusable_customer_group(body):
-	"""Describe a customer group that the target cannot accept.
+def _clear_customer_group(doc):
+	"""Keep the customer group empty on the target.
 
-	``customer_group`` is optional on the Customer doctype, but ERPNext
-	refuses to save a customer whose group is a *group-type* - a node with
-	``is_group = 1``, such as the tree root "All Customer Groups".  A group
-	that does not exist on the target is refused by the link validation.
+	The customer group is a classification, not an accounting attribute.
+	On these sites nothing hangs off it - no pricing rule, tax rule, price
+	list, payment term, credit limit or account - and the decision is to
+	keep it empty on both sites.
 
-	Neither is worth losing a whole customer over (name, contact details,
-	addresses and everything else), so the field is left alone on the
-	target and the reason is written to the sync log.  The customer keeps
-	its group on the source.
+	It is cleared *before* the save, so ERPNext's ``validate_customer_group``
+	never sees a value.  That validation refuses a group-type (a node with
+	``is_group = 1``, such as the tree root "All Customer Groups"), and a
+	single unusable group would otherwise cost the whole customer.
 	"""
-	group = body.get("customer_group")
-	if not group:
-		return None
-
-	row = frappe.db.get_value("Customer Group", group, ["name", "is_group"], as_dict=True)
-	if not row:
-		return (
-			f"customer group {group!r} does not exist on the target - the customer "
-			f"was synced without it."
-		)
-	if row.is_group:
-		return (
-			f"customer group {group!r} is a group-type on the target - the customer "
-			f"was synced without it."
-		)
-	return None
+	doc.set("customer_group", None)
 
 
 @frappe.whitelist()

@@ -100,7 +100,11 @@ TAX_FIELDS = (
 CUSTOMER_FIELDS = (
 	"customer_name",
 	"customer_type",
-	"customer_group",
+	# "customer_group" is deliberately NOT bridged.  It is a classification
+	# and not an accounting attribute: on these sites no pricing rule, tax
+	# rule, price list, payment term, credit limit or account hangs off it.
+	# The target keeps it empty, which also keeps the target free of the
+	# group-type ("All Customer Groups") that ERPNext refuses on a Customer.
 	"territory",
 	"default_currency",
 	"default_price_list",
