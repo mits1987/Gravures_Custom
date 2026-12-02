@@ -1,5 +1,13 @@
 {
-  "title": "KG Copilot",
-  "route": "copilot-chat",
-  "role": "System Manager"
+  "doctype": "Page",
+  "module": "Gravures Custom",
+  "name": "copilot-chat",
+  "page_name": "copilot-chat",
+  "roles": [
+    {
+      "role": "System Manager"
+    }
+  ],
+  "standard": "Yes",
+  "title": "KG Copilot"
 }
