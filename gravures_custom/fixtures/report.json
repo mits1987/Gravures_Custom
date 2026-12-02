@@ -1,0 +1,351 @@
+[
+ {
+  "add_total_row": 1,
+  "add_translate_data": 0,
+  "columns": [],
+  "default_print_format": null,
+  "disable_prepared_report_automation": 0,
+  "disabled": 1,
+  "docstatus": 0,
+  "doctype": "Report",
+  "doctype_to_sync": [],
+  "documentation_url": null,
+  "filters": [
+   {
+    "default": "Today",
+    "fieldname": "from_date",
+    "fieldtype": "Date",
+    "label": "From Date",
+    "mandatory": 0,
+    "options": null,
+    "wildcard_filter": 0
+   },
+   {
+    "default": "Today",
+    "fieldname": "to_date",
+    "fieldtype": "Date",
+    "label": "To Date",
+    "mandatory": 0,
+    "options": null,
+    "wildcard_filter": 0
+   }
+  ],
+  "is_standard": "No",
+  "javascript": null,
+  "json": null,
+  "letter_head": "Kreativ",
+  "modified": "2026-06-19 17:31:34.578283",
+  "module": "Gravures Custom",
+  "name": "Dispatch By Jobtype",
+  "prepared_report": 0,
+  "query": "SELECT\r\n    so.custom_jobtype AS \"Job Type:Select:150\",\r\n    COALESCE(dn.posting_date, DATE(so.modified)) AS \"Date:Date:120\",\r\n    SUM(so.custom_no_of_cylinders) AS \"Total Cylinders:Int:120\",\r\n    SUM(so.custom_cylinder_tmm) AS \"Total TMM:Float:120\"\r\nFROM `tabSales Order` so\r\nLEFT JOIN (\r\n    SELECT \r\n        dni.against_sales_order AS sales_order,\r\n        MIN(dn.posting_date) AS posting_date\r\n    FROM `tabDelivery Note Item` dni\r\n    INNER JOIN `tabDelivery Note` dn \r\n        ON dn.name = dni.parent \r\n        AND dn.docstatus = 1\r\n    GROUP BY dni.against_sales_order\r\n) dn ON dn.sales_order = so.name\r\nWHERE so.status IN ('Closed', 'Completed')\r\n  AND (\r\n    (dn.posting_date IS NOT NULL AND dn.posting_date BETWEEN COALESCE(NULLIF(%(from_date)s, ''), CURDATE()) AND COALESCE(NULLIF(%(to_date)s, ''), CURDATE()))\r\n    OR \r\n    (dn.posting_date IS NULL AND DATE(so.modified) BETWEEN COALESCE(NULLIF(%(from_date)s, ''), CURDATE()) AND COALESCE(NULLIF(%(to_date)s, ''), CURDATE()))\r\n  )\r\nGROUP BY so.custom_jobtype, COALESCE(dn.posting_date, DATE(so.modified))\r\nORDER BY so.custom_jobtype ASC, COALESCE(dn.posting_date, DATE(so.modified)) ASC;",
+  "ref_doctype": "Sales Order",
+  "reference_report": null,
+  "report_name": "Dispatch By Jobtype",
+  "report_script": null,
+  "report_type": "Query Report",
+  "roles": [
+   {
+    "role": "Stock User"
+   },
+   {
+    "role": "Accounts User"
+   },
+   {
+    "role": "Maintenance User"
+   },
+   {
+    "role": "Sales User"
+   },
+   {
+    "role": "Sales Manager"
+   },
+   {
+    "role": "Manufacturing User"
+   },
+   {
+    "role": "Graphics User"
+   }
+  ],
+  "snapshot_report": 0,
+  "timeout": 0
+ },
+ {
+  "add_total_row": 0,
+  "add_translate_data": 0,
+  "columns": [],
+  "default_print_format": null,
+  "disable_prepared_report_automation": 0,
+  "disabled": 0,
+  "docstatus": 0,
+  "doctype": "Report",
+  "doctype_to_sync": [],
+  "documentation_url": null,
+  "filters": [
+   {
+    "default": "Today",
+    "fieldname": "from_date",
+    "fieldtype": "Date",
+    "label": "From Date",
+    "mandatory": 0,
+    "options": null,
+    "wildcard_filter": 0
+   },
+   {
+    "default": "Today",
+    "fieldname": "to_date",
+    "fieldtype": "Date",
+    "label": "To Date",
+    "mandatory": 0,
+    "options": null,
+    "wildcard_filter": 0
+   }
+  ],
+  "is_standard": "No",
+  "javascript": null,
+  "json": null,
+  "letter_head": "Kreativ",
+  "modified": "2026-03-15 23:52:23.537698",
+  "module": "Gravures Custom",
+  "name": "Dispatch Monthly Customer",
+  "prepared_report": 0,
+  "query": "SELECT\r\n  customer AS \"Customer:Link/Customer:200\",\r\n  SUM(custom_no_of_cylinders) AS \"Total Cylinders:Int:120\",\r\n  SUM(custom_cylinder_tmm) AS \"Total TMM:Float:120\"\r\nFROM `tabSales Order`\r\nWHERE status in ('Closed', 'Completed')\r\n  AND custom_jobtype NOT IN ('AIIR', 'SFOC', 'CFOC')\r\n  AND modified BETWEEN %(from_date)s AND %(to_date)s\r\nGROUP BY customer\r\nORDER BY customer ASC;",
+  "ref_doctype": "Sales Order",
+  "reference_report": null,
+  "report_name": "Dispatch Monthly Customer",
+  "report_script": null,
+  "report_type": "Query Report",
+  "roles": [
+   {
+    "role": "Administrator"
+   }
+  ],
+  "snapshot_report": 0,
+  "timeout": 0
+ },
+ {
+  "add_total_row": 1,
+  "add_translate_data": 0,
+  "columns": [],
+  "default_print_format": null,
+  "disable_prepared_report_automation": 0,
+  "disabled": 0,
+  "docstatus": 0,
+  "doctype": "Report",
+  "doctype_to_sync": [],
+  "documentation_url": null,
+  "filters": [
+   {
+    "default": "Today",
+    "fieldname": "from_date",
+    "fieldtype": "Date",
+    "label": "From Date",
+    "mandatory": 0,
+    "options": null,
+    "wildcard_filter": 0
+   },
+   {
+    "default": "Today",
+    "fieldname": "to_date",
+    "fieldtype": "Date",
+    "label": "To Date",
+    "mandatory": 0,
+    "options": null,
+    "wildcard_filter": 0
+   }
+  ],
+  "is_standard": "No",
+  "javascript": null,
+  "json": null,
+  "letter_head": "Kreativ",
+  "modified": "2026-06-26 19:09:12.351950",
+  "module": "Gravures Custom",
+  "name": "Dispatch By Custom_Closed",
+  "prepared_report": 0,
+  "query": "SELECT\r\n    so.custom_jobtype AS \"Job Type:Select:150\",\r\n    so.custom_closed AS \"Date:Date:120\",\r\n    SUM(so.custom_no_of_cylinders) AS \"Total Cylinders:Int:120\",\r\n    SUM(so.custom_cylinder_tmm) AS \"Total TMM:Float:120\"\r\nFROM `tabSales Order` so\r\nWHERE so.custom_closed IS NOT NULL\r\n  AND so.custom_closed != ''\r\n  AND so.custom_closed BETWEEN \r\n      COALESCE(NULLIF(%(from_date)s, ''), CURDATE()) \r\n      AND COALESCE(NULLIF(%(to_date)s, ''), CURDATE())\r\nGROUP BY so.custom_jobtype, so.custom_closed\r\nORDER BY so.custom_jobtype ASC, so.custom_closed ASC;",
+  "ref_doctype": "Sales Order",
+  "reference_report": null,
+  "report_name": "Dispatch By Custom_Closed",
+  "report_script": null,
+  "report_type": "Query Report",
+  "roles": [
+   {
+    "role": "Stock User"
+   },
+   {
+    "role": "Accounts User"
+   },
+   {
+    "role": "Maintenance User"
+   },
+   {
+    "role": "Sales User"
+   },
+   {
+    "role": "Sales Manager"
+   },
+   {
+    "role": "Manufacturing User"
+   },
+   {
+    "role": "Graphics User"
+   },
+   {
+    "role": "Production Manager"
+   },
+   {
+    "role": "Engraving User"
+   },
+   {
+    "role": "Accounts Manager"
+   },
+   {
+    "role": "Proofing User"
+   }
+  ],
+  "snapshot_report": 0,
+  "timeout": 0
+ },
+ {
+  "add_total_row": 0,
+  "add_translate_data": 0,
+  "columns": [],
+  "default_print_format": null,
+  "disable_prepared_report_automation": 0,
+  "disabled": 1,
+  "docstatus": 0,
+  "doctype": "Report",
+  "doctype_to_sync": [],
+  "documentation_url": null,
+  "filters": [
+   {
+    "default": "Today",
+    "fieldname": "to_date",
+    "fieldtype": "Date",
+    "label": "To Date",
+    "mandatory": 0,
+    "options": null,
+    "wildcard_filter": 0
+   },
+   {
+    "default": "Today",
+    "fieldname": "from_date",
+    "fieldtype": "Date",
+    "label": "From Date",
+    "mandatory": 0,
+    "options": null,
+    "wildcard_filter": 0
+   }
+  ],
+  "is_standard": "No",
+  "javascript": null,
+  "json": null,
+  "letter_head": "Kreativ",
+  "modified": "2026-03-30 22:13:39.095071",
+  "module": "Gravures Custom",
+  "name": "Dispatch Monthly Jobtype",
+  "prepared_report": 0,
+  "query": "SELECT\r\n  custom_jobtype AS \"Job Type:Select:150\",\r\n  SUM(custom_no_of_cylinders) AS \"Total Cylinders:Int:120\",\r\n  SUM(custom_cylinder_tmm) AS \"Total TMM:Float:120\"\r\nFROM `tabSales Order`\r\nWHERE status in ('Closed', 'Completed')\r\n  AND MONTH(modified) = MONTH(CURDATE())\r\n  AND YEAR(modified) = YEAR(CURDATE())\r\nGROUP BY custom_jobtype\r\n\r\nUNION ALL\r\n\r\nSELECT\r\n  'Total' AS \"Job Type\",\r\n  SUM(custom_no_of_cylinders),\r\n  SUM(custom_cylinder_tmm)\r\nFROM `tabSales Order`\r\nWHERE status in ('Closed', 'Completed')\r\n  AND MONTH(modified) = MONTH(CURDATE())\r\n  AND YEAR(modified) = YEAR(CURDATE())\r\n  AND custom_jobtype NOT IN ('AIIR', 'SFOC', 'CFOC')\r\n\r\nORDER BY\r\n  CASE WHEN 'Job Type' = 'Total' THEN 1 ELSE 0 END,\r\n  1 ASC;\r\n",
+  "ref_doctype": "Sales Order",
+  "reference_report": null,
+  "report_name": "Dispatch Monthly Jobtype",
+  "report_script": null,
+  "report_type": "Query Report",
+  "roles": [
+   {
+    "role": "Stock User"
+   },
+   {
+    "role": "Accounts User"
+   },
+   {
+    "role": "Maintenance User"
+   },
+   {
+    "role": "Sales User"
+   },
+   {
+    "role": "Sales Manager"
+   },
+   {
+    "role": "Manufacturing User"
+   },
+   {
+    "role": "Graphics User"
+   }
+  ],
+  "snapshot_report": 0,
+  "timeout": 0
+ },
+ {
+  "add_total_row": 1,
+  "add_translate_data": 0,
+  "columns": [],
+  "default_print_format": null,
+  "disable_prepared_report_automation": 0,
+  "disabled": 0,
+  "docstatus": 0,
+  "doctype": "Report",
+  "doctype_to_sync": [],
+  "documentation_url": null,
+  "filters": [
+   {
+    "default": "Today",
+    "fieldname": "from_date",
+    "fieldtype": "Date",
+    "label": "From Date",
+    "mandatory": 0,
+    "options": null,
+    "wildcard_filter": 0
+   },
+   {
+    "default": "Today",
+    "fieldname": "to_date",
+    "fieldtype": "Date",
+    "label": "To Date",
+    "mandatory": 0,
+    "options": null,
+    "wildcard_filter": 0
+   }
+  ],
+  "is_standard": "No",
+  "javascript": null,
+  "json": null,
+  "letter_head": "Kreativ",
+  "modified": "2026-04-02 15:14:58.509626",
+  "module": "Gravures Custom",
+  "name": "Dispatch with Details",
+  "prepared_report": 0,
+  "query": "SELECT\r\n    so.name AS \"Sales Order ID:Link/Sales Order:150\",\r\n    so.customer_name AS \"Customer:Link/Customer:150\",\r\n    so.custom_job_name AS \"Job Name:Data:250\",\r\n    so.custom_jobtype AS \"Job Type:Select:80\",\r\n    so.custom_no_of_cylinders AS \"QTY:Int:70\",\r\n    so.custom_final_height AS \"Circum:Data:100\",\r\n    so.custom_full_width AS \"Length:Data:100\",\r\n    so.custom_cylinder_tmm AS \"TMM:Float:100\"\r\nFROM `tabSales Order` so\r\nLEFT JOIN (\r\n    SELECT \r\n        dni.against_sales_order AS sales_order,\r\n        MIN(dn.posting_date) AS posting_date\r\n    FROM `tabDelivery Note Item` dni\r\n    INNER JOIN `tabDelivery Note` dn \r\n        ON dn.name = dni.parent \r\n        AND dn.docstatus = 1\r\n    GROUP BY dni.against_sales_order\r\n) dn ON dn.sales_order = so.name\r\nWHERE so.status IN ('Closed', 'Completed')\r\n  AND (\r\n    (dn.posting_date IS NOT NULL AND dn.posting_date BETWEEN COALESCE(NULLIF(%(from_date)s, ''), CURDATE()) AND COALESCE(NULLIF(%(to_date)s, ''), CURDATE()))\r\n    OR \r\n    (dn.posting_date IS NULL AND DATE(so.modified) BETWEEN COALESCE(NULLIF(%(from_date)s, ''), CURDATE()) AND COALESCE(NULLIF(%(to_date)s, ''), CURDATE()))\r\n  )\r\nORDER BY so.custom_jobtype ASC;",
+  "ref_doctype": "Sales Order",
+  "reference_report": null,
+  "report_name": "Dispatch with Details",
+  "report_script": null,
+  "report_type": "Query Report",
+  "roles": [
+   {
+    "role": "Stock User"
+   },
+   {
+    "role": "Accounts User"
+   },
+   {
+    "role": "Maintenance User"
+   },
+   {
+    "role": "Sales User"
+   },
+   {
+    "role": "Sales Manager"
+   },
+   {
+    "role": "Manufacturing User"
+   },
+   {
+    "role": "Graphics User"
+   }
+  ],
+  "snapshot_report": 0,
+  "timeout": 0
+ }
+]

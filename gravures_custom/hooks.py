@@ -81,7 +81,7 @@ fixtures = [
         ]
     },
     {
-        "dt": "DocType",
+        "dt": "Report",
         "filters": [["module", "=", "Gravures Custom"]]
     },
 ]
