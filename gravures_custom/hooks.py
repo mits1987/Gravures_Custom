@@ -26,9 +26,13 @@ override_whitelisted_methods = {
 
 # A naming series part that resolves to the financial year of the document as
 # two two digit years without a dash ("2627" for 2026-2027).  It lets the
-# site's own invoice numbering (".ABBR./.FYC./.#" -> "KG/2627/976") roll over
-# automatically when the financial year changes, without the dash that
+# bridge's own invoice numbering ("C.ABBR./.FYC./.#" -> "CKG/2627/1") roll
+# over automatically when the financial year changes, without the dash that
 # ERPNext's own FY / TFY variables would add.
+#
+# The sites' own series (".ABBR./.YY.27/.#" -> "KG/2627/976") is left exactly
+# as it is - the bridge only adds its own series to the target's list, it
+# never replaces the series a site already uses.
 naming_series_variables = {
     "FYC": "gravures_custom.bridge.naming.parse_fiscal_year_variable",
 }
@@ -47,8 +51,29 @@ fixtures = [
         "filters": [["module", "=", "Gravures Custom"]]
     },
     {
+        # The naming series of Sales Invoice and Sales Order are site specific:
+        # the source numbers its orders "KG2627.MM..####" while the target has
+        # to use "KG316.MM..####", because the bridge copies the source's order
+        # number onto the target.  A fixture file is shared by every site, so
+        # these four setters must never end up in it - otherwise the last
+        # site that was exported wins and a later migrate renumbers the other
+        # site.  They are applied with
+        # `bench --site <site> execute gravures_custom.bridge.setup_naming.apply`
+        # instead (see gravures_custom/bridge/setup_naming.py).
         "dt": "Property Setter",
-        "filters": [["module", "=", "Gravures Custom"]]
+        "filters": [
+            ["module", "=", "Gravures Custom"],
+            [
+                "name",
+                "not in",
+                [
+                    "Sales Invoice-naming_series-options",
+                    "Sales Invoice-naming_series-default",
+                    "Sales Order-naming_series-options",
+                    "Sales Order-naming_series-default",
+                ],
+            ],
+        ]
     },
     {
         "dt": "DocType",
