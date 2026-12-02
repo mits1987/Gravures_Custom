@@ -116,6 +116,10 @@ doc_events = {
     # fires before_change/on_change.
     "Sales Order": {
         "on_change": "gravures_custom.bridge.events.on_sales_order_change",
+        # Stamp workflow date fields server-side. apply_workflow() always ends
+        # in doc.save(), so this fires for the Desk action button and the
+        # Scan App alike - one implementation instead of two.
+        "on_update": "gravures_custom.workflow_events.stamp_workflow_date_fields",
     },
 }
 
