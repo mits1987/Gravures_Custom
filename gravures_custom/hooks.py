@@ -84,6 +84,15 @@ fixtures = [
         "dt": "Report",
         "filters": [["module", "=", "Gravures Custom"]]
     },
+    {
+        # The Job Card print format is a site record (Print Format doctype),
+        # not an app file, so without this fixture it only ever exists on the
+        # site it was created on and the barcode never reaches the others.
+        # It is selected by name + doc_type because its module is "Selling",
+        # not "Gravures Custom", so a module filter would never match it.
+        "dt": "Print Format",
+        "filters": [["name", "=", "JobCard"], ["doc_type", "=", "Sales Order"]],
+    },
 ]
 
 # doctype_js = {
