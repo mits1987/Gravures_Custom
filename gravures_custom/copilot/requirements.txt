@@ -1,0 +1,11 @@
+# Copilot dependencies, kept separate from the app's own requirements.
+#
+# sqlglot is the only hard addition. It is pure Python, ~2 MB, and is what makes
+# `validate_sql` able to reject DML and catch a hallucinated column before the
+# query runs. Without it, query.py falls back to a regex validator that only
+# checks for SELECT/WITH and extracts table names.
+#
+# Install into the bench environment:
+#   ./env/bin/pip install -r apps/gravures_custom/gravures_custom/copilot/requirements.txt
+
+sqlglot>=25.0

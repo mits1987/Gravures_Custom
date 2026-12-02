@@ -1,0 +1,623 @@
+{
+  "version": 1,
+  "source": "docs/GLOSSARY.md",
+  "verified_on": "2026-11-29",
+  "site": "krunal_test (ERPNext 16.61.0)",
+  "terms": [
+    {
+      "term": "dispatch",
+      "aliases": [
+        "dispatched",
+        "delivered",
+        "closed",
+        "shipped",
+        "despatched"
+      ],
+      "category": "workflow",
+      "means": "The goods have physically left the factory.",
+      "doctype": "Sales Order",
+      "field": "custom_closed",
+      "fieldtype": "Date",
+      "rules": [
+        "Dispatched means custom_closed IS NOT NULL.",
+        "Never use ERPNext status, per_delivered or delivery_date for dispatch.",
+        "For a dispatch date range use custom_closed BETWEEN %(from)s AND %(to)s."
+      ],
+      "traps": [
+        "custom_closed is a Date, not a Check \u2014 there is no boolean."
+      ]
+    },
+    {
+      "term": "job",
+      "aliases": [
+        "order",
+        "sales order",
+        "so"
+      ],
+      "category": "entity",
+      "means": "A cylinder engraving order raised by a customer.",
+      "doctype": "Sales Order",
+      "field": "name",
+      "fieldtype": "Link",
+      "rules": [
+        "One Sales Order is one job, even when it covers many cylinders."
+      ]
+    },
+    {
+      "term": "job name",
+      "aliases": [
+        "jobname",
+        "job no",
+        "job number"
+      ],
+      "category": "entity",
+      "means": "Free-text job identifier used on the shop floor; not the order number.",
+      "doctype": "Sales Order",
+      "field": "custom_job_name",
+      "fieldtype": "Data",
+      "rules": [
+        "Also present on Work Order, Job Card, Quotation Item, Delivery Note Item and Stock Entry.",
+        "custom_job_name is NOT unique \u2014 always join on Sales Order / Work Order."
+      ]
+    },
+    {
+      "term": "job type",
+      "aliases": [
+        "jobtype",
+        "job_type",
+        "type of job",
+        "product type"
+      ],
+      "category": "entity",
+      "means": "The engraving product family: FABG, SUPG, CFAB, CSUP, SFOC, CFOC, DCRC, AIIR, MIX.",
+      "doctype": "Sales Order",
+      "field": "custom_jobtype",
+      "fieldtype": "Select",
+      "options": [
+        "FABG",
+        "SUPG",
+        "CFAB",
+        "CSUP",
+        "SFOC",
+        "CFOC",
+        "DCRC",
+        "AIIR",
+        "MIX"
+      ],
+      "rules": [
+        "On Sales Order the field is custom_jobtype (no underscore between job and type).",
+        "On Job Card, Work Order, Stock Entry and Production Plan Sales Order it is custom_job_type.",
+        "MIX exists on Sales Order only; Stock Entry options stop at AIIR."
+      ],
+      "traps": [
+        "custom_jobtype != custom_job_type \u2014 one underscore apart."
+      ]
+    },
+    {
+      "term": "cylinder",
+      "aliases": [
+        "cylinders",
+        "no of cylinders",
+        "cylinder count"
+      ],
+      "category": "entity",
+      "means": "The engraved gravure cylinder(s) produced for a job.",
+      "doctype": "Sales Order",
+      "field": "custom_no_of_cylinders",
+      "fieldtype": "Int",
+      "rules": [
+        "Job count vs cylinder count differ \u2014 sum the right one."
+      ]
+    },
+    {
+      "term": "drawing",
+      "aliases": [
+        "artwork",
+        "design",
+        "drawing no",
+        "drawing id"
+      ],
+      "category": "entity",
+      "means": "The customer artwork record that a job is engraved from.",
+      "doctype": "Drawing Details",
+      "field": "name",
+      "fieldtype": "Link",
+      "rules": [
+        "Sales Order links via custom_drawing_id_number.",
+        "Address links via custom_drawingref (label 'Drawing Parameters')."
+      ]
+    },
+    {
+      "term": "proof",
+      "aliases": [
+        "proofing",
+        "proof no",
+        "color print",
+        "colour print"
+      ],
+      "category": "workflow",
+      "means": "A printed sample sent to the customer for approval before dispatch.",
+      "doctype": "Sales Order",
+      "field": "custom_gravure_proof_no",
+      "fieldtype": "Select",
+      "rules": [
+        "Proof number: custom_gravure_proof_no (1-10).",
+        "Colour print number: custom_gravure_proof_no_copycolo.",
+        "Proof date: custom_gravure_proof_date. Colour print date: custom_color_print_date.",
+        "Approval: custom_artwork_approved (Date) and custom_proof_match_with (Select)."
+      ]
+    },
+    {
+      "term": "work order",
+      "aliases": [
+        "wo",
+        "manufacturing order"
+      ],
+      "category": "entity",
+      "means": "The manufacturing order raised from a Sales Order.",
+      "doctype": "Work Order",
+      "field": "name",
+      "fieldtype": "Link",
+      "rules": [
+        "Work Order.custom_job_type (with underscore).",
+        "Work Order.custom_width is Data, not Float \u2014 cast before aggregating."
+      ]
+    },
+    {
+      "term": "job card",
+      "aliases": [
+        "jc",
+        "operation card"
+      ],
+      "category": "entity",
+      "means": "One production step performed against a Work Order.",
+      "doctype": "Job Card",
+      "field": "name",
+      "fieldtype": "Link",
+      "rules": [
+        "Each stage stores custom_<stage>_start, _end, _in_progress, _completed.",
+        "Stage WIP = _in_progress = 1 AND _completed = 0."
+      ]
+    },
+    {
+      "term": "stage",
+      "aliases": [
+        "stages",
+        "process",
+        "operation",
+        "department"
+      ],
+      "category": "production",
+      "means": "One of Cutting, Engraving, Chrome, Platting, Polishing, Proofing, Fabrication.",
+      "doctype": "Job Card",
+      "field": "custom_cutting_start",
+      "fieldtype": "Datetime",
+      "rules": [
+        "Stage duration = custom_<stage>_end - custom_<stage>_start.",
+        "Prefixes: custom_cutting_, custom_engraving_, custom_chrome_, custom_platting_, custom_polishing_, custom_proofing_, custom_fabrication_."
+      ],
+      "traps": [
+        "Copper Cutting and Copper Plating are Workspaces, not Job Card stages."
+      ]
+    },
+    {
+      "term": "cutting",
+      "aliases": [
+        "cutting stage"
+      ],
+      "category": "production",
+      "means": "Cylinder base cutting.",
+      "doctype": "Job Card",
+      "field": "custom_cutting_start",
+      "fieldtype": "Datetime"
+    },
+    {
+      "term": "engraving",
+      "aliases": [
+        "engraving stage",
+        "engrave"
+      ],
+      "category": "production",
+      "means": "The engraving operation itself.",
+      "doctype": "Job Card",
+      "field": "custom_engraving_start",
+      "fieldtype": "Datetime",
+      "rules": [
+        "Sales Order carries only custom_engraving_start/end as Dates."
+      ]
+    },
+    {
+      "term": "chrome",
+      "aliases": [
+        "chrome plating",
+        "chroming"
+      ],
+      "category": "production",
+      "means": "Chrome plating of the engraved cylinder.",
+      "doctype": "Job Card",
+      "field": "custom_chrome_start",
+      "fieldtype": "Datetime"
+    },
+    {
+      "term": "platting",
+      "aliases": [
+        "plating",
+        "copper plating",
+        "copper"
+      ],
+      "category": "production",
+      "means": "Copper plating. Field name is misspelled 'platting'.",
+      "doctype": "Job Card",
+      "field": "custom_platting_start",
+      "fieldtype": "Datetime",
+      "traps": [
+        "custom_platting_ (double t), not custom_plating_."
+      ]
+    },
+    {
+      "term": "polishing",
+      "aliases": [
+        "polish"
+      ],
+      "category": "production",
+      "means": "Surface polishing after plating.",
+      "doctype": "Job Card",
+      "field": "custom_polishing_start",
+      "fieldtype": "Datetime"
+    },
+    {
+      "term": "proofing",
+      "aliases": [
+        "proofing stage",
+        "proof run"
+      ],
+      "category": "production",
+      "means": "Printing the proof.",
+      "doctype": "Job Card",
+      "field": "custom_proofing_start",
+      "fieldtype": "Datetime"
+    },
+    {
+      "term": "fabrication",
+      "aliases": [
+        "fabricate",
+        "fab"
+      ],
+      "category": "production",
+      "means": "Final fabrication of the cylinder.",
+      "doctype": "Job Card",
+      "field": "custom_fabrication_start",
+      "fieldtype": "Datetime"
+    },
+    {
+      "term": "tmm",
+      "aliases": [
+        "total machine minutes",
+        "total tmm"
+      ],
+      "category": "measure",
+      "means": "Cylinder tonnage/measure metric stored per job.",
+      "doctype": "Sales Order",
+      "field": "custom_cylinder_tmm",
+      "fieldtype": "Float",
+      "rules": [
+        "Single-cylinder value is custom_single_tmm."
+      ],
+      "traps": [
+        "Confirm the business meaning with the owner before quoting it in a report."
+      ]
+    },
+    {
+      "term": "circum",
+      "aliases": [
+        "circumference",
+        "final height",
+        "circum value"
+      ],
+      "category": "measure",
+      "means": "Cylinder circumference.",
+      "doctype": "Sales Order",
+      "field": "custom_final_height",
+      "fieldtype": "Float",
+      "traps": [
+        "Label says 'Circum' but the fieldname is custom_final_height."
+      ]
+    },
+    {
+      "term": "width",
+      "aliases": [
+        "full width",
+        "cylinder width"
+      ],
+      "category": "measure",
+      "means": "Cylinder face width.",
+      "doctype": "Sales Order",
+      "field": "custom_full_width",
+      "fieldtype": "Float",
+      "traps": [
+        "custom_width is Float on Sales Order but Data (string) on Work Order."
+      ]
+    },
+    {
+      "term": "material width",
+      "aliases": [
+        "substrate width",
+        "web width"
+      ],
+      "category": "measure",
+      "means": "Width of the substrate the customer prints on.",
+      "doctype": "Sales Order",
+      "field": "custom_material_width",
+      "fieldtype": "Float"
+    },
+    {
+      "term": "design size",
+      "aliases": [
+        "design width",
+        "design height",
+        "artwork size"
+      ],
+      "category": "measure",
+      "means": "Size of the printed design.",
+      "doctype": "Sales Order",
+      "field": "custom_design_width",
+      "fieldtype": "Float",
+      "traps": [
+        "Height field is custom_design_hight \u2014 'hight' is a typo in the schema."
+      ]
+    },
+    {
+      "term": "keyway",
+      "aliases": [
+        "key way",
+        "keyway width",
+        "keyway depth"
+      ],
+      "category": "measure",
+      "means": "Shaft keyway specification.",
+      "doctype": "Sales Order",
+      "field": "custom_keyway_type",
+      "fieldtype": "Select",
+      "rules": [
+        "Dimensions: custom_keyway_width, custom_keyway_depth."
+      ]
+    },
+    {
+      "term": "repeats",
+      "aliases": [
+        "repeat",
+        "number of repeats"
+      ],
+      "category": "measure",
+      "means": "How many times the design repeats around the cylinder.",
+      "doctype": "Sales Order",
+      "field": "custom_repeats",
+      "fieldtype": "Float"
+    },
+    {
+      "term": "bore",
+      "aliases": [
+        "bore id",
+        "bore od",
+        "st bore"
+      ],
+      "category": "measure",
+      "means": "Cylinder bore dimensions.",
+      "doctype": "Sales Order",
+      "field": "custom_bore_id",
+      "fieldtype": "Float",
+      "rules": [
+        "Outer diameter: custom_bore_od. Stepped bore: custom_st_bore."
+      ]
+    },
+    {
+      "term": "ink",
+      "aliases": [
+        "ink type",
+        "ink"
+      ],
+      "category": "printing",
+      "means": "Ink chemistry used for the job.",
+      "doctype": "Sales Order",
+      "field": "custom_ink_type",
+      "fieldtype": "Select",
+      "options": [
+        "NCPU",
+        "NTNK",
+        "NTPU",
+        "PAPER INK",
+        "PU",
+        "SAKATA",
+        "UV",
+        "VINYL",
+        "WATER"
+      ]
+    },
+    {
+      "term": "print on",
+      "aliases": [
+        "substrate",
+        "printing on",
+        "material"
+      ],
+      "category": "printing",
+      "means": "The substrate the customer prints on.",
+      "doctype": "Sales Order",
+      "field": "custom_print_on",
+      "fieldtype": "Select",
+      "rules": [
+        "Secondary value: custom_print_on_2. Side: custom_printing_side (Reverse/Surface)."
+      ]
+    },
+    {
+      "term": "web direction",
+      "aliases": [
+        "web",
+        "unwind direction"
+      ],
+      "category": "printing",
+      "means": "Direction the substrate runs through the press.",
+      "doctype": "Sales Order",
+      "field": "custom_web_direction",
+      "fieldtype": "Select",
+      "options": [
+        "UP",
+        "DOWN"
+      ]
+    },
+    {
+      "term": "rate",
+      "aliases": [
+        "price",
+        "customer rate",
+        "special rate"
+      ],
+      "category": "commercial",
+      "means": "Per-cylinder engraving rate charged to the customer.",
+      "doctype": "Sales Order",
+      "field": "custom_customer_rate",
+      "fieldtype": "Float",
+      "rules": [
+        "Special rate: custom_special_rate.",
+        "DCRC rate: custom_dcrc_rate.",
+        "Customer rate card lives on Customer as custom_f400..custom_f2000 and custom_s400..custom_s2000."
+      ]
+    },
+    {
+      "term": "re-engraving",
+      "aliases": [
+        "reengraving",
+        "re engraving",
+        "repeat order"
+      ],
+      "category": "commercial",
+      "means": "Engraving an existing cylinder again.",
+      "doctype": "Sales Order",
+      "field": "custom_customer_reengraving_rate",
+      "fieldtype": "Float",
+      "rules": [
+        "Special re-engraving rate: custom_special_reengraving_rate."
+      ]
+    },
+    {
+      "term": "dcrc",
+      "aliases": [
+        "dcrc rate"
+      ],
+      "category": "commercial",
+      "means": "DCRC job family and its rate.",
+      "doctype": "Sales Order",
+      "field": "custom_dcrc_rate",
+      "fieldtype": "Float"
+    },
+    {
+      "term": "challan",
+      "aliases": [
+        "delivery challan",
+        "challan no"
+      ],
+      "category": "dispatch",
+      "means": "Paper challan accompanying a dispatch.",
+      "doctype": "Stock Entry",
+      "field": "custom_challan_no",
+      "fieldtype": "Data",
+      "rules": [
+        "Date: custom_challan_date."
+      ]
+    },
+    {
+      "term": "lorry receipt",
+      "aliases": [
+        "lr",
+        "lr no",
+        "transporter"
+      ],
+      "category": "dispatch",
+      "means": "Transporter's lorry receipt for a dispatch.",
+      "doctype": "Stock Entry",
+      "field": "custom_lorry_receiptlr_number",
+      "fieldtype": "Data",
+      "rules": [
+        "Date: custom_lorry_receiptlr_date_copy. Transporter: custom_transporterlr."
+      ]
+    },
+    {
+      "term": "rejection",
+      "aliases": [
+        "rejected",
+        "rework",
+        "scrap"
+      ],
+      "category": "quality",
+      "means": "A cylinder rejected during production.",
+      "doctype": "Rejection Entry",
+      "field": "name",
+      "fieldtype": "Link"
+    },
+    {
+      "term": "supplied cylinder",
+      "aliases": [
+        "inward cylinder",
+        "customer supplied"
+      ],
+      "category": "workflow",
+      "means": "A cylinder supplied by the customer rather than made in-house.",
+      "doctype": "Supplied Inward Cylinder",
+      "field": "name",
+      "fieldtype": "Link"
+    },
+    {
+      "term": "eye mark",
+      "aliases": [
+        "eyemark",
+        "eye mark sensor"
+      ],
+      "category": "flags",
+      "means": "Whether the job needs an eye mark for the customer's machine.",
+      "doctype": "Sales Order",
+      "field": "custom_eye_mark",
+      "fieldtype": "Check",
+      "rules": [
+        "Related flags: custom_sr_mark, custom_slitting_mark, custom_tracker_line, custom_monogram, custom_blue_match."
+      ]
+    },
+    {
+      "term": "outstanding",
+      "aliases": [
+        "outstanding amount",
+        "balance due",
+        "receivable",
+        "customer balance",
+        "party balance"
+      ],
+      "category": "financial",
+      "means": "Amount a customer owes (unpaid invoices minus payments). Calculated from GL Entries, not a stored field on Customer.",
+      "doctype": "GL Entry",
+      "field": "party",
+      "fieldtype": "Link",
+      "rules": [
+        "Outstanding = sum(debit - credit) for party_type=Customer in GL Entry where is_cancelled=0",
+        "Customer.outstanding_amount field does not exist in v16 \u2014 compute from GL Entry",
+        "Filter: party_type=Customer, is_cancelled=0, company=current company",
+        "Party balance > 0 means customer owes money"
+      ],
+      "traps": [
+        "Customer.outstanding_amount is NOT a stored field \u2014 it is a virtual property computed from GL Entry",
+        "Do NOT use Customer.outstanding_amount in queries \u2014 it will return 0 or error",
+        "Always compute from GL Entry with party_type=Customer"
+      ]
+    },
+    {
+      "term": "kg",
+      "aliases": [
+        "kreativ",
+        "kreativ gravures"
+      ],
+      "category": "org",
+      "means": "Kreativ Gravures \u2014 the company, and the prefix used on reports and dashboards.",
+      "doctype": "Company",
+      "field": "name",
+      "fieldtype": "Link"
+    }
+  ]
+}

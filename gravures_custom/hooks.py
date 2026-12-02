@@ -90,6 +90,8 @@ fixtures = [
 #    "Delivery Note": "public/js/delivery_note.js"
 # }
 
+page_template_apps = ["gravures_custom"]
+
 # doc_events = {
 #    "Sales Order": {
 #        "onload": "gravures_custom.permissions.log_permission_check"
