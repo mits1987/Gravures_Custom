@@ -24,6 +24,11 @@ override_whitelisted_methods = {
     "frappe.desk.doctype.number_card.number_card.get_result": "gravures_custom.overrides.number_card_get_result",
 }
 
+# Override Sales Order controller to add QR code/barcode generation methods
+override_doctype_class = {
+    "Sales Order": "gravures_custom.doctype.sales_order.sales_order.SalesOrder",
+}
+
 # A naming series part that resolves to the financial year of the document as
 # two two digit years without a dash ("2627" for 2026-2027).  It lets the
 # bridge's own invoice numbering ("C.ABBR./.FYC./.#" -> "CKG/2627/1") roll
