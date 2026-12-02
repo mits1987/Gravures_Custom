@@ -5,3 +5,8 @@
 tags
 node_modules
 __pycache__
+
+# Build output from `bench build`. It must not be tracked: the files are
+# generated, they change on every build, and an untracked tree makes
+# `bench update` refuse to run ("You have local changes in app X").
+dist/
