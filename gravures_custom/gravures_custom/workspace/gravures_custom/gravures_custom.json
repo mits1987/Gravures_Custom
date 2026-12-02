@@ -41,14 +41,6 @@
       "type": "Card Break"
     },
     {
-      "label": "Workflow Date Field Mapping",
-      "type": "Link",
-      "link_type": "DocType",
-      "link_to": "Workflow Date Field Mapping",
-      "is_query_report": 0,
-      "hidden": 0
-    },
-    {
       "hidden": 0,
       "is_query_report": 0,
       "label": "KG Bridge Settings",
