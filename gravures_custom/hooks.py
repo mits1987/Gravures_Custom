@@ -254,6 +254,9 @@ after_migrate = [
     "gravures_custom.patches.ensure_report_default_print_formats.execute",
     "gravures_custom.patches.cleanup_orphan_print_formats.execute",
     "gravures_custom.patches.fix_print_designer_null_settings.execute",
+    # a null inside a Select filter ("status in [..., null]") makes the desk
+    # raise '"" is not a valid Status.' when the card is clicked
+    "gravures_custom.patches.fix_dashboard_status_filters.execute",
 ]
 
 # Uninstallation
