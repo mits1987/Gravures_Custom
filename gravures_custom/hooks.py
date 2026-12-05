@@ -257,6 +257,9 @@ after_migrate = [
     # a null inside a Select filter ("status in [..., null]") makes the desk
     # raise '"" is not a valid Status.' when the card is clicked
     "gravures_custom.patches.fix_dashboard_status_filters.execute",
+    # an icon name that is in none of the loaded sprites paints an empty svg
+    # (the standard rows are re-imported by every migrate, so re-assert them)
+    "gravures_custom.patches.fix_blank_icons.execute",
 ]
 
 # Uninstallation
