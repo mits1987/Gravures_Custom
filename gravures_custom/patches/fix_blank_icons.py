@@ -66,6 +66,8 @@ rewritten, so every standard sidebar / workspace / icon object stays exactly
 where it was.
 """
 
+import logging
+
 import frappe
 
 # the names that are in none of the sprites, and the names that replace them
@@ -182,6 +184,12 @@ def execute(dry_run=False):
 	`dry_run=True` only reports what would change, without writing anything.
 	"""
 	logger = frappe.logger("gravures_custom")
+
+	# frappe's default log level is ERROR (frappe/utils/logger.py ->
+	# default_log_level), so an INFO line is dropped and the repair would leave
+	# no trace at all.  Lower it for this logger so the change is recorded in
+	# sites/<site>/logs/gravures_custom.log.
+	logger.setLevel(logging.INFO)
 
 	try:
 		render = _icon_names()
