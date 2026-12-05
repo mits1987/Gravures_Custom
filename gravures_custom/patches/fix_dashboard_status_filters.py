@@ -73,11 +73,14 @@ def _select_options(doctype, fieldname):
 	return (df.options or "").split("\n")
 
 
-def _clean_filters(doctype, filters):
+def _clean_filters(filters):
 	"""Return (filters, changed) with the ``null`` entries removed.
 
 	Only Select fields are touched, and only the ``null`` entries of an
 	``in`` / ``not in`` list.  Every other filter is left exactly as it is.
+
+	The doctype of each condition is read from the condition itself, so the
+	same function serves the widget rows and the per-user saved configs.
 	"""
 	changed = False
 	cleaned = []
@@ -131,7 +134,7 @@ def _fix_widget(doctype, name, dry_run=False):
 		if not isinstance(filters, list):
 			continue
 
-		cleaned, has_changed = _clean_filters(doctype, filters)
+		cleaned, has_changed = _clean_filters(filters)
 		if not has_changed:
 			continue
 
@@ -207,7 +210,7 @@ def _fix_saved_chart_config(dry_run=False):
 			if not isinstance(filters, list):
 				continue
 
-			cleaned, has_changed = _clean_filters(None, filters)
+			cleaned, has_changed = _clean_filters(filters)
 			if not has_changed:
 				continue
 
