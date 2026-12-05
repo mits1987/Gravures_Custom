@@ -31,6 +31,20 @@ is newer than the stored document, so this also runs from the ``after_migrate``
 hook.  Writing the widget with ``frappe.db.set_value`` bumps ``modified``,
 which makes Frappe skip the re-import of an already fixed standard card
 (``frappe/modules/import_file.py`` -> ``is_db_timestamp_latest``).
+
+**The per-user saved chart config keeps its own copy of the filters.**  When
+a user opens a chart's filter dialog and saves it, the desk writes the whole
+filter list into ``Dashboard Settings.chart_config`` for that user
+(``frappe/public/js/frappe/widgets/chart_widget.js`` ->
+``save_chart_config_for_user``).  Fixing only the widget row therefore left
+the saved copy - and the red toast - in place: the widget reads the saved
+copy back when it renders.  So the saved configs are cleaned as well.
+
+The saved copy is a user's own choice of statuses, so only the ``null`` is
+removed - the statuses the user picked are left alone.  A ``null`` inside a
+**date** range (``["Sales Invoice","posting_date","Between",[null, ...]]``)
+is a legitimate "no lower bound" placeholder and is left alone too: only
+filters on a **Select** field are touched.
 """
 
 import json
@@ -151,11 +165,71 @@ def _fix_widgets(doctype, dry_run=False):
 	return summary
 
 
+def _fix_saved_chart_config(dry_run=False):
+	"""Remove the ``null`` from the filters a user saved for a chart.
+
+	The desk stores the filters of a chart per user in
+	``Dashboard Settings.chart_config``::
+
+		{"<chart name>": {"timespan": "Last Month", "filters": [[...]]}}
+
+	Only the ``filters`` of each chart are looked at, and only a filter on a
+	**Select** field has its ``null`` entries removed - a ``null`` in a date
+	range is a legitimate placeholder.
+	"""
+	fixed = []
+
+	if not frappe.db.exists("DocType", "Dashboard Settings"):
+		return fixed
+
+	if not frappe.db.has_column("Dashboard Settings", "chart_config"):
+		return fixed
+
+	for user, blob in frappe.db.sql("SELECT name, chart_config FROM `tabDashboard Settings`"):
+		if not blob:
+			continue
+
+		try:
+			config = json.loads(blob) if isinstance(blob, str) else blob
+		except ValueError:
+			continue
+
+		if not isinstance(config, dict):
+			continue
+
+		changed = False
+		for chart_name, chart_config in config.items():
+			if not isinstance(chart_config, dict):
+				continue
+
+			filters = chart_config.get("filters")
+			if not isinstance(filters, list):
+				continue
+
+			cleaned, has_changed = _clean_filters(None, filters)
+			if not has_changed:
+				continue
+
+			chart_config["filters"] = cleaned
+			changed = True
+			fixed.append({"user": user, "chart": chart_name})
+
+		if changed and not dry_run:
+			frappe.db.set_value("Dashboard Settings", user, "chart_config", json.dumps(config))
+
+	return fixed
+
+
 def execute(dry_run=False):
-	"""Fix the number cards.  Never raises - a failure must not break `bench migrate`.
+	"""Fix the number cards and the saved chart configs.  Never raises - a
+	failure must not break `bench migrate`.
 
 	The number cards are the ones the user clicks ("Orders to Deliver"), and
 	removing the ``null`` does not change a single count.
+
+	The saved chart configs are what actually feeds the dashboard's filters at
+	render time, so they have to be clean as well - otherwise the red toast
+	keeps coming back even though the widget row is fixed.
 
 	``dry_run=True`` only reports what would change, without writing anything.
 	"""
@@ -175,7 +249,21 @@ def execute(dry_run=False):
 			)
 		)
 
-	return summary
+	try:
+		saved = _fix_saved_chart_config(dry_run=dry_run)
+	except Exception:
+		logger.error("Could not clean the saved chart configs")
+		logger.error(frappe.get_traceback())
+		saved = []
+
+	for row in saved:
+		logger.info(
+			"Removed a null filter value from the saved config of chart '{}' ({})".format(
+				row["chart"], row["user"]
+			)
+		)
+
+	return {"number_cards": summary, "saved_chart_configs": saved}
 
 
 def execute_charts(dry_run=False):
