@@ -82,10 +82,31 @@ def _find_mapping(action):
     if name:
         return name
 
-    # Legacy fallback: the transition id used to be the key.
+    # Legacy fallback: the transition id used to be the key. Only the sites
+    # that still carry the older DocType definition have the `workflow_action`
+    # column, so check the schema before querying. Without this guard an
+    # action that has no mapping record (e.g. "Hold by Customer", "Open",
+    # "Reject") raises "Unknown column 'workflow_action' in 'WHERE'" and
+    # writes an Error Log row on every transition.
+    if not _has_legacy_workflow_action_column():
+        return None
+
     return frappe.db.get_value(
         MAPPING_DOCTYPE, {"workflow_action": action}, "name", order_by=None
     )
+
+
+def _has_legacy_workflow_action_column() -> bool:
+    """True if this site's Workflow Date Field Mapping still has the legacy column.
+
+    Only sites that still carry the older DocType definition have it; querying
+    it on a site without the column raises
+    "Unknown column 'workflow_action' in 'WHERE'".
+    """
+    try:
+        return bool(frappe.db.has_column(MAPPING_DOCTYPE, "workflow_action"))
+    except Exception:
+        return False
 
 
 def get_action_date_map():
