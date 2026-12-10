@@ -203,7 +203,7 @@ def _push_customer_record(customer):
 	)
 
 
-def _push_address_record(address):
+def _push_address_record(address, _drawing_passed=False):
 	if not address or _already(f"Address:{address}"):
 		return
 	doc = frappe.get_doc("Address", address)
@@ -222,11 +222,14 @@ def _push_address_record(address):
 
 	# ``custom_drawingref`` is a Link to Drawing Details.  The drawing is pushed
 	# afterwards and the address is pushed once more so the link resolves.
+	# The second pass has to be bounded: the address drops itself from the
+	# "already pushed" set before recursing, so an unbounded recursion re-enters
+	# with a clean slate every time and only stops at Python's recursion limit.
 	drawing = doc.get("custom_drawingref")
-	if drawing:
+	if drawing and not _drawing_passed:
 		_push_drawing_record(drawing)
 		_PUSHED.discard(f"Address:{address}")
-		_push_address_record(address)
+		_push_address_record(address, _drawing_passed=True)
 
 
 def push_item(item):
