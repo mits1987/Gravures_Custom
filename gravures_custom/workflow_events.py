@@ -21,9 +21,20 @@ from frappe.utils import now_datetime
 SALES_ORDER = "Sales Order"
 
 # Fallback used only when no mapping record exists for an action.
+#
+# Fabrication end is stamped natively by Frappe: the "Fabrication Complete"
+# Workflow Document State carries update_field = custom_fabrication_end with
+# update_value = frappe.utils.now_datetime().date(). Native runs inside
+# run_workflow_transition() *before* doc.save(), so it wins; this hook only
+# fills fields that are still empty and therefore acts as the failure-recovery
+# path if the native config is ever removed or broken.
 DEFAULT_ACTION_DATE_FIELDS = {
+    # "Roll Processing" is the old name of the action that enters
+    # "Fabrication In Process"; kept so older sites still resolve.
     "Roll Processing": ["custom_fabrication_start"],
-    "Send for Engraving": ["custom_engraving_start", "custom_fabrication_end"],
+    "Release Fabrication": ["custom_fabrication_start"],
+    "Fabrication Completed": ["custom_fabrication_end"],
+    "Send for Engraving": ["custom_engraving_start"],
     "Send for Proofing": ["custom_proofing_start", "custom_engraving_end"],
     "Send for Billing": ["custom_proofing_end"],
 }

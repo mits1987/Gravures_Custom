@@ -4,9 +4,14 @@ import frappe
 # these makes an SO save fail with "PermissionError: Not permitted" for under-provisioned
 # custom roles (e.g. Engraving/Graphics/Proofing User).
 # - Sales Taxes and Charges Template: ERPNext 16.51.1+ calls require_permission(..., "select")
+# - Address: render_address() calls address.check_permission(), and the standard "All"
+#   DocPerm row grants read with if_owner=1, so a role needs its own read row or the
+#   address of a customer it does not own becomes unreadable
+# - Item: get_item_details() calls item.check_permission(), which has no select fallback
 # - The rest: get_item_details / party account / exchange-rate / price-list lookups need read
 SO_LOOKUP_PERMS = {
     "Sales Taxes and Charges Template": "select",
+    "Address": "read",
     "Item": "read",
     "Account": "read",
     "Currency": "read",
