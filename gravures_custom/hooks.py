@@ -245,6 +245,14 @@ update_website_context = [
 
 # before_install = "gravures_custom.install.before_install"
 # after_install = "gravures_custom.install.after_install"
+#
+# `tabPatch Log` looks like a log but it is the record of which patches have
+# already been applied - an empty one makes Frappe treat every patch in
+# every installed app as pending again (1047 of them on production). The
+# Patch Log was cleared during a log cleanup on 2026-12-13, so this hook
+# puts it back from an on-disk backup BEFORE the patch runner looks at it.
+# See gravures_custom/patch_log_guard.py.
+before_migrate = ["gravures_custom.patch_log_guard.restore_if_missing"]
 after_migrate = [
     "gravures_custom.patches.pdf_generator_patch.apply_patch",
     "gravures_custom.patches.ensure_shopfloor_role_perms.ensure",
