@@ -54,20 +54,56 @@ def backup_path(site: str | None = None) -> str:
 
 
 def write_backup(site: str | None = None) -> tuple[str, int]:
-	"""Write this site's Patch Log to disk. Run BEFORE clearing it."""
+	"""Write this site's Patch Log to disk. Run BEFORE clearing it.
+
+	The backup holds the FULL rows - including the `skipped` flag and the
+	original timestamps - so a restore reproduces the site exactly, rather
+	than resetting every entry to "now".
+	"""
 	site = site or frappe.local.site
-	patches = frappe.get_all(
-		"Patch Log", filters={"skipped": 0}, pluck="patch", order_by="patch"
+	rows = frappe.db.sql(
+		"SELECT name, patch, creation, modified, modified_by, owner, skipped "
+		"FROM `tabPatch Log`",
+		as_dict=True,
 	)
 	os.makedirs(BACKUP_DIR, exist_ok=True)
 	path = backup_path(site)
 	with open(path, "w") as fh:
-		json.dump(patches, fh, indent=1)
-	return path, len(patches)
+		json.dump(rows, fh, indent=1, default=str)
+	return path, len(rows)
+
+
+def _insert_rows(rows: list[dict]):
+	"""Insert Patch Log rows verbatim, preserving their original timestamps.
+
+	`frappe.get_doc(...).insert()` would stamp every row with the current
+	time, which would make the log lie about when the patches actually ran.
+	"""
+	for r in rows:
+		frappe.db.sql(
+			"INSERT INTO `tabPatch Log` "
+			"(name, patch, creation, modified, modified_by, owner, skipped) "
+			"VALUES (%s, %s, %s, %s, %s, %s, %s)",
+			(
+				r.get("name"),
+				r.get("patch"),
+				r.get("creation"),
+				r.get("modified"),
+				r.get("modified_by"),
+				r.get("owner"),
+				int(r.get("skipped") or 0),
+			),
+		)
 
 
 def restore_if_missing(site: str | None = None):
-	"""`before_migrate` hook: put back any Patch Log entries that went missing."""
+	"""`before_migrate` hook: put back any Patch Log entries that went missing.
+
+	Restores every backed-up row whose patch is not currently logged - the
+	`skipped` flag included, so a patch that was previously skipped stays
+	skipped (Frappe retries skipped patches on every migrate by design, and
+	that behaviour must not change).
+	"""
 	site = site or frappe.local.site
 	path = backup_path(site)
 	if not os.path.exists(path):
@@ -75,21 +111,39 @@ def restore_if_missing(site: str | None = None):
 
 	try:
 		with open(path) as fh:
-			patches = json.load(fh)
+			rows = json.load(fh)
 	except Exception:
 		return
-	if not patches:
+	if not rows:
 		return
 
-	logged = set(frappe.get_all("Patch Log", filters={"skipped": 0}, pluck="patch"))
-	missing = [p for p in patches if p not in logged]
+	# a plain list of patch names is the older backup format - accept it
+	if isinstance(rows[0], str):
+		rows = [{"patch": p, "skipped": 0} for p in rows]
+
+	# Match on the row's `name` (the primary key), NOT on the patch string.
+	# The Patch Log legitimately contains the same patch string more than once
+	# (128 such rows on the test site), so a name-based match can tell "this
+	# exact row is missing" from "this patch has been run at some point".
+	logged_names = set(frappe.get_all("Patch Log", pluck="name"))
+	logged_patches = set(frappe.get_all("Patch Log", pluck="patch"))
+
+	missing = []
+	for r in rows:
+		name = r.get("name")
+		patch = r.get("patch")
+		if not patch:
+			continue
+		if name and name in logged_names:
+			continue
+		# no name in the backup (older backup format): fall back to the patch
+		if not name and patch in logged_patches:
+			continue
+		missing.append(r)
 	if not missing:
 		return
 
-	for patch in missing:
-		frappe.get_doc({"doctype": "Patch Log", "patch": patch}).insert(
-			ignore_permissions=True
-		)
+	_insert_rows(missing)
 	frappe.db.commit()
 	print(
 		f"patch_log_guard: restored {len(missing)} Patch Log entr(ies) for {site} "
