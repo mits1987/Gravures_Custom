@@ -16,8 +16,18 @@ and the whole ERPNext administration surface, and the only thing separating
 the departments is the doctype permissions underneath. That is a lot of
 surface for a shop user who should only see their own module.
 
-This patch writes the `roles` child row for each standard workspace, so the
+This patch writes the `roles` child row for each workspace, so the
 restriction is enforced by the desk itself.
+
+Two kinds of workspace are covered:
+
+* the 22 upstream workspaces, whose roles are recovered from the 2026-12-11
+  pre-cleanup backup (see below);
+* the 10 custom shop-floor workspaces (Engraving, Proofing, Copper Cutting,
+  ...), which have no app JSON and therefore nothing else to keep the three
+  sites in step. They are listed with the role list production has been
+  running since 2026-12-05, so `kreativ216`, `kreativ316` and `krunal_test`
+  cannot drift apart again.
 
 Where the mapping comes from
 ----------------------------
@@ -134,6 +144,61 @@ WORKSPACE_ROLE_RESTRICTIONS = {
 	"Support": ("System Manager",),
 	"System": ("System Manager",),
 	"Website": ("System Manager",),
+	# --- Shop floor / custom workspaces ----------------------------------
+	# These are custom workspaces (`standard = 0`): they have no app JSON, so
+	# a migrate never imports them and nothing else keeps the three sites in
+	# step. They are listed here with the role list production has been
+	# running, so the sites cannot drift apart again.
+	#
+	# The pattern is the shop-floor role that owns the module, plus the three
+	# back-office roles that need to look into it (Sales User, Accounts User,
+	# Manufacturing User). `Subcontracting` is deliberately unrestricted on
+	# production, so the empty tuple keeps it that way.
+	"Chrome Plating and Polishing": (
+		"Chrome User",
+		"Sales User",
+		"Manufacturing User",
+		"Accounts User",
+	),
+	"Complete Job Status": ("Sales User", "Accounts User", "Manufacturing User"),
+	"Copper Cutting": (
+		"Copper Cutting User",
+		"Sales User",
+		"Accounts User",
+		"Manufacturing User",
+	),
+	"Copper Plating": (
+		"Copper Plating User",
+		"Sales User",
+		"Accounts User",
+		"Manufacturing User",
+	),
+	"Copper Polish": (
+		"Copper Polishing User",
+		"Sales User",
+		"Accounts User",
+		"Manufacturing User",
+	),
+	"Engraving": (
+		"Engraving User",
+		"Sales User",
+		"Accounts User",
+		"Manufacturing User",
+	),
+	"Fabrication": (
+		"Fabrication User",
+		"Sales User",
+		"Accounts User",
+		"Manufacturing User",
+	),
+	"Proofing": (
+		"Proofing User",
+		"Sales User",
+		"Accounts User",
+		"Manufacturing User",
+	),
+	"Reports": ("Sales User", "Accounts User", "Manufacturing User"),
+	"Subcontracting": (),
 }
 
 
