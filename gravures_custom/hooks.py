@@ -344,6 +344,14 @@ scheduler_events = {
 		"gravures_custom.api.e_invoice_recovery.recover_all_missing_logs",
 		"gravures_custom.bridge.reconcile.reconcile_bridge",
 	],
+	# Trashes offsite backups older than the retention window in the site's
+	# own Google Drive folder.  The external Apps Script that used to do
+	# this only knows kreativ216's folder, and it cannot be edited from this
+	# bench (the OAuth token lacks the drive.scripts scope).  See
+	# gravures_custom/drive_backup_retention.py.
+	"daily": [
+		"gravures_custom.drive_backup_retention.prune_old_backups",
+	],
 }
 
 # Testing
