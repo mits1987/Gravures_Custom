@@ -11,6 +11,9 @@ dependencies = [
     # "frappe~=15.0.0" # Installed and managed by bench.
     # Code128 barcode for the Job Card print format (Sales Order).
     "python-barcode~=0.15.1",
+    # Reads the Aadhaar Secure QR out of a photo (zbar). The bench already
+    # carries libzbar0; this is only the thin python wrapper.
+    "pyzbar~=0.1.9",
 ]
 
 [build-system]

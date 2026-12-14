@@ -209,6 +209,17 @@ update_website_context = [
 # doctype_tree_js = {"doctype" : "public/js/doctype_tree.js"}
 # doctype_calendar_js = {"doctype" : "public/js/doctype_calendar.js"}
 
+# Aadhaar QR: read the QR code on the Aadhaar letter / card and fill the
+# Employee from it. The button only shows where "Aadhaar KYC Settings" is
+# enabled, and both files are loaded for the Employee doctype only - a site
+# without HR never loads them.
+doctype_js = {
+	"Employee": "public/js/employee_aadhaar_qr.js",
+}
+doctype_list_js = {
+	"Employee": "public/js/employee_aadhaar_qr_list.js",
+}
+
 # Svg Icons
 # ------------------
 # include app icons in desk
@@ -274,7 +285,13 @@ after_migrate = [
     # an icon name that is in none of the loaded sprites paints an empty svg
     # (the standard rows are re-imported by every migrate, so re-assert them)
     "gravures_custom.patches.fix_blank_icons.execute",
+    # the Employee fields of the Aadhaar QR feature - only on a site where
+    # "Aadhaar KYC Settings" is enabled
+    "gravures_custom.patches.ensure_aadhaar_kyc_fields.ensure",
 ]
+
+# Tell the desk whether the Aadhaar QR button may be shown on this site.
+boot_session = ["gravures_custom.aadhaar.service.set_boot_flags"]
 
 # Uninstallation
 # ------------
