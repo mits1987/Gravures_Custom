@@ -30,6 +30,10 @@ It prunes the `tabDeleted Document` archive with a **per-doctype window**:
   5 years.  A new doctype must never start losing its history by
   accident.
 
+The split is deliberately biased towards keeping: a doctype only gets the
+short window when it is EXPLICITLY listed as machine state, so a new
+business doctype can never start losing its history by accident.
+
 What this job never touches
 ---------------------------
 
@@ -111,13 +115,11 @@ MACHINE_DOCTYPES = frozenset(
 		"Workflow State",
 		"Workflow Action Master",
 		"Document Naming Rule",
-		"Item Price",
 		"Notification",
 		"Notification Settings",
 		# log-ish / transient
 		"Error Log",
 		"Email Queue",
-		"Communication",
 		"WhatsApp Send Log",
 		"Data Import Log",
 		"Data Import",
@@ -149,7 +151,6 @@ MACHINE_DOCTYPES = frozenset(
 		"Email Account",
 		"Email Template",
 		"Email Domain",
-		"User",
 	}
 )
 
@@ -181,7 +182,9 @@ BUSINESS_DOCTYPES = frozenset(
 		"Address",
 		"Supplier",
 		"Employee",
+		"User",
 		"Item",
+		"Item Price",
 		"BOM",
 		"UOM",
 		"Price List",
@@ -191,6 +194,7 @@ BUSINESS_DOCTYPES = frozenset(
 		"Supplied Inward Cylinder",
 		"Website Item",
 		"Supplier Quotation",
+		"Communication",
 	}
 )
 
