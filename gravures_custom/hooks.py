@@ -351,6 +351,11 @@ scheduler_events = {
 	# gravures_custom/drive_backup_retention.py.
 	"daily": [
 		"gravures_custom.drive_backup_retention.prune_old_backups",
+		# Prunes the "Deleted Document" archive with a per-doctype window:
+		# system artefacts after 30 days, business documents after 5 years.
+		# It never touches tabVersion (the what/who/when-changed history)
+		# or tabComment.  See gravures_custom/deleted_document_retention.py.
+		"gravures_custom.deleted_document_retention.prune_deleted_documents",
 	],
 }
 
