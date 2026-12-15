@@ -15,12 +15,13 @@ checked against that hash before it is saved.
 """
 
 import base64
+import os
 import re
 
 import frappe
 from frappe.utils import get_datetime, now
 
-from gravures_custom.aadhaar import secure_qr
+from gravures_custom.aadhaar import photos, secure_qr
 
 CACHE_PREFIX = "aadhaar_kyc_scan"
 CACHE_TTL = 30 * 60
@@ -151,7 +152,13 @@ def scan_qr(image_base64=None, employee=None):
 		frappe.throw("Select the employee first.")
 
 	image_bytes = _image_bytes(image_base64)
-	texts = secure_qr.decode_qr_codes_from_image(image_bytes)
+	try:
+		texts = secure_qr.decode_qr_codes_from_image(image_bytes)
+	except secure_qr.AadhaarQRError as exc:
+		# keep the picture that could not be read: it is the only way to find
+		# out what the camera actually sent
+		_debug_save(image_bytes)
+		frappe.throw(str(exc))
 
 	failures = []
 	for text in texts:
@@ -164,6 +171,9 @@ def scan_qr(image_base64=None, employee=None):
 
 		verified, signer = secure_qr.verify_signature(envelope)
 		if _require_signature() and not verified:
+			# keep the payload: it is the only way to find out which UIDAI key
+			# signed it
+			_debug_save_text(text)
 			failures.append(
 				"This QR code is not signed by UIDAI, so it cannot be trusted. "
 				"Make sure it is the large QR code from the original Aadhaar letter or card."
@@ -171,7 +181,9 @@ def scan_qr(image_base64=None, employee=None):
 			continue
 
 		last4, signed_at = secure_qr.parse_reference_id(payload.get("referenceid"))
-		photo = payload.get("_photo")
+		# UIDAI puts a JPEG 2000 picture into the QR - turn it into something
+		# a browser can show
+		photo = secure_qr.photo_as_jpeg(payload.get("_photo"))
 		preview = {
 			"name": payload.get("name") or "",
 			"dob": payload.get("dob") or "",
@@ -209,6 +221,57 @@ def _photo_data_url(photo):
 	if not photo:
 		return None
 	return "data:image/jpeg;base64," + base64.b64encode(photo).decode()
+
+
+def _debug_folder():
+	"""The private folder the failed scans are kept in."""
+	folder = frappe.get_site_path("private", "files", "aadhaar_debug")
+	frappe.create_folder(folder, False)
+	return folder
+
+
+def _debug_save(image_bytes):
+	"""Keep a picture that could not be read, so it can be looked at later.
+
+	Temporary: the file goes into the site's PRIVATE files folder (it is never
+	served without a login) and only the last few are kept.
+	"""
+	try:
+		name = f"scan_{now().strftime('%Y%m%d_%H%M%S')}_{frappe.generate_hash(length=6)}.jpg"
+		path = os.path.join(_debug_folder(), name)
+		with open(path, "wb") as handle:
+			handle.write(image_bytes)
+		frappe.logger().info(f"Aadhaar QR: picture that could not be read saved to {path}")
+		_trim_debug_folder()
+	except Exception as exc:
+		frappe.logger().info(f"Aadhaar QR: could not save the picture ({exc})")
+
+
+def _debug_save_text(text):
+	"""Keep a QR payload whose UIDAI signature did not match."""
+	try:
+		name = f"payload_{now().strftime('%Y%m%d_%H%M%S')}_{frappe.generate_hash(length=6)}.txt"
+		path = os.path.join(_debug_folder(), name)
+		with open(path, "w") as handle:
+			handle.write(text)
+		frappe.logger().info(f"Aadhaar QR: payload with an unknown signature saved to {path}")
+		_trim_debug_folder()
+	except Exception as exc:
+		frappe.logger().info(f"Aadhaar QR: could not save the payload ({exc})")
+
+
+def _trim_debug_folder(keep=6):
+	"""Keep only the last few files - they carry personal data."""
+	try:
+		folder = _debug_folder()
+		files = sorted(
+			(os.path.join(folder, name) for name in os.listdir(folder)),
+			key=os.path.getmtime,
+		)
+		for path in files[:-keep]:
+			os.remove(path)
+	except Exception:
+		pass
 
 
 # ---------------------------------------------------------------------------
@@ -314,8 +377,11 @@ def update_employee(employee=None, token=None, phone=None, email=None):
 			warnings.append("The e-mail address on file matches the Aadhaar record.")
 
 	# --- photo ---
-	photo = payload.get("_photo")
+	# UIDAI puts a JPEG 2000 picture into the QR - that has to be turned into
+	# a JPEG before a browser can show it.
+	photo = secure_qr.photo_as_jpeg(payload.get("_photo"))
 	if photo and _replace_photo():
+		field = "aadhaar_photo" if employee_doc.meta.has_field("aadhaar_photo") else "image"
 		file = frappe.utils.file_manager.save_file(
 			fname=f"aadhaar_{employee_doc.name}.jpg",
 			content=photo,
@@ -324,10 +390,13 @@ def update_employee(employee=None, token=None, phone=None, email=None):
 			folder="Home/Attachments",
 			decode=False,
 			is_private=0,
-			df="image",
+			df=field,
 		)
+		if field == "aadhaar_photo":
+			changes["aadhaar_photo"] = file.file_url
 		changes["image"] = file.file_url
-		changes["photo_source"] = "Aadhaar"
+		if employee_doc.meta.has_field("photo_source"):
+			changes["photo_source"] = "Aadhaar"
 	elif not photo:
 		skipped.append("This QR code does not carry a photo.")
 
@@ -345,6 +414,10 @@ def update_employee(employee=None, token=None, phone=None, email=None):
 		employee_doc.set(field, value)
 	employee_doc.save()
 
+	# the picture that was replaced is not needed any more
+	if photo and _replace_photo():
+		photos.remove_superseded_photos(employee_doc.name, f"aadhaar_{employee_doc.name}.jpg", "aadhaar_")
+
 	frappe.cache.delete_value(_cache_key(token))
 
 	return {
@@ -353,4 +426,44 @@ def update_employee(employee=None, token=None, phone=None, email=None):
 		"skipped": skipped,
 		"warnings": warnings,
 		"image": changes.get("image"),
+	}
+
+
+# ---------------------------------------------------------------------------
+# step 3 - choose which picture is the official one
+# ---------------------------------------------------------------------------
+
+
+@frappe.whitelist()
+def set_photo_source(employee=None, source=None):
+	"""Put the other picture of the employee on show.
+
+	The HR manager picks which picture is the official one: the Aadhaar
+	picture (the default) or the picture from the attendance device.  Both
+	pictures are kept, only the one on show changes.
+	"""
+	_guard()
+
+	if not employee or not frappe.db.exists("Employee", employee):
+		frappe.throw("Select the employee first.")
+
+	employee_doc = frappe.get_doc("Employee", employee)
+	employee_doc.check_permission("write")
+
+	source = (source or "").strip()
+	if source not in photos.SOURCES:
+		frappe.throw("Choose either the Aadhaar photo or the device photo.")
+
+	if not photos.apply_source(employee_doc, source):
+		frappe.throw(photos.MISSING_PHOTO.get(source, "That picture is not available."))
+
+	employee_doc.save()
+
+	return {
+		"ok": True,
+		"photo_source": source,
+		"image": employee_doc.image,
+		"available": {
+			name: photos.photo_url(employee_doc, name) for name in photos.SOURCE_FIELDS
+		},
 	}

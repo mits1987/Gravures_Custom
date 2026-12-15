@@ -132,6 +132,12 @@ doc_events = {
         # Scan App alike - one implementation instead of two.
         "on_update": "gravures_custom.workflow_events.stamp_workflow_date_fields",
     },
+    # Aadhaar QR: keep the picture that is on show in step with the picture
+    # the HR manager picked ("Photo Source"). Without this, changing the field
+    # would leave the old picture on the employee.
+    "Employee": {
+        "validate": "gravures_custom.aadhaar.photos.sync_photo_source",
+    },
 }
 
 
@@ -219,6 +225,12 @@ doctype_js = {
 doctype_list_js = {
 	"Employee": "public/js/employee_aadhaar_qr_list.js",
 }
+
+# Aadhaar QR: keep the picture that is on show in step with the picture the
+# HR manager picked ("Photo Source"). Without this, changing the field would
+# leave the old picture on the employee.
+# (the Employee hook lives in the doc_events block above - a second
+# doc_events assignment would replace the whole dict and drop the others)
 
 # Svg Icons
 # ------------------

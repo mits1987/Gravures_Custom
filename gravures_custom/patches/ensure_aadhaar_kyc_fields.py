@@ -40,10 +40,29 @@ CUSTOM_FIELDS = {
 			"fieldname": "photo_source",
 			"fieldtype": "Select",
 			"label": "Photo Source",
-			"options": "ZKTeco\nAadhaar\nManual",
-			"read_only": 1,
+			# The first option is empty on purpose: a Select takes its first
+			# option as the default, and "Aadhaar" would then be written on
+			# every new Employee - even one that has no Aadhaar photo at all.
+			"options": "\nAadhaar\nZKTeco\nManual",
+			"read_only": 0,
 			"in_standard_filter": 1,
-			"description": "Where the current employee photo came from. A photo marked Aadhaar is never overwritten by the attendance device sync.",
+			"description": "Which picture of the employee is the official one. Both pictures are kept - the Aadhaar photo and the photo from the attendance device. A picture marked Aadhaar is never overwritten by the attendance device sync.",
+		},
+		{
+			"fieldname": "aadhaar_photo",
+			"fieldtype": "Attach Image",
+			"label": "Aadhaar Photo",
+			"read_only": 1,
+			"insert_after": "photo_source",
+			"description": "The picture from the Aadhaar Secure QR. It is kept even when the device picture is the one on show.",
+		},
+		{
+			"fieldname": "zkteco_photo",
+			"fieldtype": "Attach Image",
+			"label": "Device Photo (ZKTeco)",
+			"read_only": 1,
+			"insert_after": "aadhaar_photo",
+			"description": "The face enrolled on the attendance device. It is kept even when the Aadhaar picture is the one on show.",
 		},
 	]
 }
@@ -96,6 +115,26 @@ def add_list_view_columns():
 	return added
 
 
+def reset_empty_photo_sources():
+	"""Clear a photo source that has no picture behind it.
+
+	An Employee used to get "Aadhaar" as the default of its photo source -
+	even when it had no Aadhaar picture at all.  Such a row would keep the
+	attendance device picture from ever being shown, so it is cleared.
+	"""
+	if not frappe.db.has_column("Employee", "photo_source"):
+		return 0
+	if not frappe.db.has_column("Employee", "aadhaar_photo"):
+		return 0
+
+	return frappe.db.sql(
+		"""UPDATE `tabEmployee`
+		     SET photo_source = NULL
+		   WHERE photo_source = 'Aadhaar'
+		     AND (aadhaar_photo IS NULL OR aadhaar_photo = '')"""
+	)
+
+
 def ensure():
 	"""Create the Employee custom fields if the feature is enabled here."""
 	if not frappe.db.exists("DocType", "Employee"):
@@ -107,4 +146,5 @@ def ensure():
 
 	create_custom_fields(CUSTOM_FIELDS)
 	add_list_view_columns()
+	reset_empty_photo_sources()
 	return True

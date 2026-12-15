@@ -25,6 +25,12 @@ frappe.ui.form.on("Employee", {
 			open_aadhaar_scanner(frm);
 		}).addClass("btn-primary");
 
+		frm.add_custom_button(__("Choose Photo"), function () {
+			open_photo_chooser(frm);
+		});
+
+		show_photo_thumbnails(frm);
+
 		// opened from the Employee list ("Scan Aadhaar QR" there)
 		if (frappe.aadhaar_scan_employee === frm.doc.name) {
 			frappe.aadhaar_scan_employee = null;
@@ -33,7 +39,141 @@ frappe.ui.form.on("Employee", {
 			}, 400);
 		}
 	},
+
+	// the HR manager picked another picture - put it on show right away
+	photo_source: function (frm) {
+		if (!frappe.boot.aadhaar_kyc_enabled) return;
+		if (frm.is_new()) return;
+
+		const source = frm.doc.photo_source;
+		if (!source) return;
+
+		frappe
+			.call({
+				method: "gravures_custom.aadhaar.service.set_photo_source",
+				args: { employee: frm.doc.name, source: source },
+			})
+			.then((r) => show_photo(frm, r && r.message))
+			.catch(() => frm.reload_doc());
+	},
 });
+
+// Put the picture the server chose on show in the form.  The form is not
+// reloaded on purpose: the manager may still have other changes open, and
+// reloading would throw them away.
+function show_photo(frm, message) {
+	if (!message) return;
+
+	frm.doc.photo_source = message.photo_source;
+	frm.doc.image = message.image;
+
+	frm.refresh_field("image");
+	swap_picture_on_show(frm, message);
+	show_photo_thumbnails(frm);
+}
+
+// The picture that is on show is shown in the sidebar and as the small
+// picture next to the employee's name.  Both are swapped for the picture the
+// server chose.  The two pictures that are kept (the Aadhaar one and the
+// device one) are left alone - they are the point of the chooser.
+function swap_picture_on_show(frm, message) {
+	const known = Object.values(message.available || {}).filter(Boolean);
+	if (!message.image || !known.length) return;
+
+	$(document)
+		.find("img")
+		.not('[data-fieldname="aadhaar_photo"] img, [data-fieldname="zkteco_photo"] img')
+		.each(function () {
+			const src = $(this).attr("src") || "";
+			if (known.some((url) => src.indexOf(url) !== -1)) {
+				$(this).attr("src", message.image);
+			}
+		});
+}
+
+// A read only "Attach Image" field shows nothing but the file name.  Both
+// pictures of an employee are worth seeing, so they are shown as pictures.
+function show_photo_thumbnails(frm) {
+	for (const field of ["aadhaar_photo", "zkteco_photo"]) {
+		const url = frm.doc[field];
+		const wrapper = frm.fields_dict[field] && frm.fields_dict[field].$wrapper;
+		if (!wrapper || !wrapper.length) continue;
+
+		const value = wrapper.find(".control-value").first();
+		if (!value.length) continue;
+
+		if (!url) {
+			value.html(`<span class="text-muted small">${__("No picture")}</span>`);
+			continue;
+		}
+		value.html(
+			`<a href="${url}" target="_blank">
+				<img src="${url}" style="max-height:120px;border:1px solid var(--border-color);border-radius:6px" />
+			</a>`
+		);
+	}
+}
+
+// Both pictures of an employee are kept - the Aadhaar one and the one the
+// attendance device has.  This shows them side by side and lets the HR
+// manager decide which one is the official picture.
+function open_photo_chooser(frm) {
+	const doc = frm.doc;
+	const candidates = [
+		{ source: "Aadhaar", label: __("Aadhaar photo"), url: doc.aadhaar_photo || "" },
+		{ source: "ZKTeco", label: __("Device photo (ZKTeco)"), url: doc.zkteco_photo || "" },
+	];
+
+	let html = `<p class="text-muted small">${__(
+		"Both pictures are kept. Choose the one that should be shown for this employee."
+	)}</p><div class="row">`;
+
+	for (const candidate of candidates) {
+		html += `<div class="col-sm-6 text-center" style="margin-bottom:12px">
+			<div style="font-weight:600;margin-bottom:6px">${frappe.utils.escape_html(candidate.label)}</div>`;
+		if (candidate.url) {
+			html += `<img src="${candidate.url}" style="max-height:220px;border:1px solid var(--border-color);border-radius:6px" />`;
+		} else {
+			html += `<div class="text-muted" style="padding:40px 10px;border:1px dashed var(--border-color);border-radius:6px">${__(
+				"No picture"
+			)}</div>`;
+		}
+		html += `<div style="margin-top:8px">
+			<button type="button" class="btn btn-sm btn-default aadhaar-pick-photo"
+				data-source="${candidate.source}" ${candidate.url ? "" : "disabled"}>${__("Use this one")}</button>
+		</div></div>`;
+	}
+	html += "</div>";
+
+	const dialog = new frappe.ui.Dialog({
+		title: __("Choose the employee's photo"),
+		size: "large",
+		fields: [{ fieldtype: "HTML", fieldname: "pictures", options: html }],
+		primary_action_label: __("Close"),
+		primary_action: () => dialog.hide(),
+	});
+
+	dialog.show();
+
+	dialog.fields_dict.pictures.$wrapper.find(".aadhaar-pick-photo").on("click", function () {
+		const source = this.dataset.source;
+		frappe
+			.call({
+				method: "gravures_custom.aadhaar.service.set_photo_source",
+				args: { employee: doc.name, source: source },
+			})
+			.then((r) => {
+				dialog.hide();
+				frappe.msgprint({
+					title: __("Photo"),
+					indicator: "green",
+					message: __("The photo was changed."),
+				});
+				show_photo(frm, r && r.message);
+			})
+			.catch(() => {});
+	});
+}
 
 function open_aadhaar_scanner(frm) {
 	const dialog = new frappe.ui.Dialog({
@@ -43,9 +183,15 @@ function open_aadhaar_scanner(frm) {
 				fieldtype: "HTML",
 				fieldname: "intro",
 				options: `
-					<p>${__("Take a photo of the large QR code on the Aadhaar letter or card, or choose an image of it.")}</p>
-					<p class="text-muted small">${__("The QR code is read and checked on this server. Nothing is sent to UIDAI, and nothing is saved yet.")}</p>
-					<input type="file" id="aadhaar-qr-file" accept="image/*" capture="environment" />
+					<p>${__("Take a photo of the large QR code on the Aadhaar letter or card, or choose a picture of it.")}</p>
+					<p class="text-muted small">${__("The QR code must fill most of the photo, straight on and in good light. The QR code is read and checked on this server. Nothing is sent to UIDAI, and nothing is saved yet.")}</p>
+					<div>
+						<button type="button" class="btn btn-primary" id="aadhaar-qr-take-photo">${__("Take a photo")}</button>
+						<button type="button" class="btn btn-default" id="aadhaar-qr-choose-picture">${__("Choose a picture")}</button>
+					</div>
+					<input type="file" id="aadhaar-qr-camera" accept="image/*" capture="environment" style="position:absolute;left:-9999px;width:1px;height:1px;opacity:0;" />
+					<input type="file" id="aadhaar-qr-file" accept="image/*" style="position:absolute;left:-9999px;width:1px;height:1px;opacity:0;" />
+					<div id="aadhaar-qr-preview" style="margin-top:10px"></div>
 					<div id="aadhaar-qr-status" class="small text-muted" style="margin-top:8px"></div>`,
 			},
 		],
@@ -55,26 +201,40 @@ function open_aadhaar_scanner(frm) {
 
 	dialog.show();
 
-	dialog.fields_dict.intro.$wrapper.find("#aadhaar-qr-file").on("change", function () {
+	const wrapper = dialog.fields_dict.intro.$wrapper;
+	// two inputs: one opens the camera straight away, the other opens the
+	// gallery / file list - on Android the "capture" attribute hides the
+	// gallery, so the operator must have both
+	wrapper.find("#aadhaar-qr-take-photo").on("click", () => wrapper.find("#aadhaar-qr-camera").trigger("click"));
+	wrapper.find("#aadhaar-qr-choose-picture").on("click", () => wrapper.find("#aadhaar-qr-file").trigger("click"));
+
+	wrapper.find("#aadhaar-qr-camera, #aadhaar-qr-file").on("change", function () {
 		const file = this.files && this.files[0];
 		if (file) read_aadhaar_qr(frm, dialog, file);
 	});
 }
 
 function read_aadhaar_qr(frm, dialog, file) {
-	const status = dialog.fields_dict.intro.$wrapper.find("#aadhaar-qr-status");
+	const wrapper = dialog.fields_dict.intro.$wrapper;
+	const status = wrapper.find("#aadhaar-qr-status");
 	status.html(`<span class="text-muted">${__("Reading the QR code...")}</span>`);
 
 	downscale_image(file)
-		.then((data_url) =>
-			frappe.call({
+		.then((data_url) => {
+			// show the operator what was actually captured
+			wrapper
+				.find("#aadhaar-qr-preview")
+				.html(
+					`<img src="${data_url}" style="max-height:140px;border:1px solid var(--border-color);border-radius:6px" />`
+				);
+			return frappe.call({
 				method: "gravures_custom.aadhaar.service.scan_qr",
 				args: {
 					image_base64: data_url,
 					employee: frm.doc.name,
 				},
-			})
-		)
+			});
+		})
 		.then((response) => {
 			const result = response.message || {};
 			if (!result.ok) {
@@ -210,9 +370,11 @@ function build_update_message(out) {
 
 // Scale the photo down in the browser: a full size phone picture is several
 // megabytes and the QR code itself is never more than a few centimetres.
+// The Aadhaar QR is very dense (177x177 modules), so the picture must not be
+// shrunk too much - 2400 px still reads every module of a phone photo.
 function downscale_image(file, max_size, quality) {
-	max_size = max_size || 1600;
-	quality = quality || 0.85;
+	max_size = max_size || 2400;
+	quality = quality || 0.9;
 
 	return load_image_source(file).then((source) => {
 		const width = source.width || source.naturalWidth;
