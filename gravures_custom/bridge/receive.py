@@ -5,6 +5,7 @@ HTTP.  Everything is idempotent: masters are upserted on their natural key and
 Sales Orders are never overwritten.
 """
 
+import datetime
 import json
 
 import frappe
@@ -13,6 +14,9 @@ from frappe import _
 from gravures_custom.bridge import config, logbook, payload as payload_mod
 
 ALLOWED_LIST_DOCTYPES = ("Customer", "Address", "Item", "Drawing Details", "Sales Order")
+
+# How often a push that races with another one is retried before it gives up.
+UPSERT_ATTEMPTS = 3
 
 
 def _parse(raw):
@@ -52,15 +56,38 @@ def _meta_field_map(doctype):
 	return {field.fieldname: field for field in frappe.get_meta(doctype).fields}
 
 
-def _set_fields(doc, doctype, body, skip=()):
-	"""Copy the payload onto the document, honouring the *target* meta.
+def _normalise(value):
+	"""Bring a value into a shape that can be compared with the database.
 
-	Fields that do not exist on the target, Link values that cannot be resolved
-	and Select values outside the target's option list are silently skipped so
-	that one site specific field can never break an entire sync.
+	``None`` and the empty string both mean "not set", numbers are compared
+	numerically and dates as their ISO string - the database hands dates back
+	as ``date`` / ``datetime`` objects while the payload carries strings.
 	"""
-	field_map = _meta_field_map(doctype)
-	for fieldname, field in field_map.items():
+	if value is None:
+		return None
+	if isinstance(value, str):
+		return value.strip() or None
+	if isinstance(value, bool):
+		return int(value)
+	if isinstance(value, (int, float)):
+		return round(float(value), 6)
+	if isinstance(value, datetime.datetime):
+		return value.strftime("%Y-%m-%d %H:%M:%S.%f")
+	if isinstance(value, datetime.date):
+		return value.strftime("%Y-%m-%d")
+	return value
+
+
+def _writable_values(doctype, body, skip=()):
+	"""Resolve a payload into the values that may be written to the target.
+
+	Mirrors :func:`_set_fields`: a field that the target does not have, a
+	Link value that does not resolve there and a Select value outside the
+	target's option list are ignored, so that one site specific field can
+	never break an entire sync.
+	"""
+	values = {}
+	for fieldname, field in _meta_field_map(doctype).items():
 		if fieldname in skip or fieldname not in body:
 			continue
 		if field.fieldtype in ("Table", "Table MultiSelect"):
@@ -75,6 +102,46 @@ def _set_fields(doc, doctype, body, skip=()):
 			options = [option for option in (field.options or "").split("\n") if option]
 			if options and value not in options:
 				continue
+		values[fieldname] = value
+	return values
+
+
+def _changed_fields(doc, values):
+	"""The fields whose stored value differs from the incoming value."""
+	return [
+		fieldname
+		for fieldname, value in values.items()
+		if _normalise(doc.get(fieldname)) != _normalise(value)
+	]
+
+
+def _write_fields(doc, values, changed):
+	"""Copy the changed values onto the document."""
+	for fieldname in changed:
+		doc.set(fieldname, values[fieldname])
+
+
+def _refresh_snapshot():
+	"""Drop the stale read view so that the next read sees the latest commit.
+
+	MariaDB reads in REPEATABLE READ mode work on a snapshot that is fixed
+	when the transaction takes its first reading.  A push that raced with
+	another one therefore keeps seeing the old row - and keeps failing with
+	"duplicate entry" or "has been modified after you have opened it".
+	Ending the transaction starts a fresh snapshot.  (Same reason as
+	``_lock_sales_order``.)
+	"""
+	frappe.db.commit()
+
+
+def _set_fields(doc, doctype, body, skip=()):
+	"""Copy the payload onto the document, honouring the *target* meta.
+
+	Fields that do not exist on the target, Link values that cannot be resolved
+	and Select values outside the target's option list are silently skipped so
+	that one site specific field can never break an entire sync.
+	"""
+	for fieldname, value in _writable_values(doctype, body, skip=skip).items():
 		doc.set(fieldname, value)
 
 
@@ -199,37 +266,158 @@ def _upsert_master(doctype, body, natural_key=None):
 
 	Returns a dict with ``status`` (created/updated/skipped), ``name`` and
 	``message``.
+
+	A document that already carries the incoming data is left alone: no
+	write, no version row and no change to ``modified``.  A push that
+	races with another one is retried instead of failing.
 	"""
 	_guard_doctype(doctype)
 	source_name = body.get("name")
-	existing = None
-
-	if source_name and frappe.db.exists(doctype, source_name):
-		existing = source_name
-	elif natural_key:
-		existing = frappe.db.get_value(doctype, natural_key, "name")
 
 	skip = {"name"}
 	skip.update(natural_key or {})
 
-	if existing:
-		doc = frappe.get_doc(doctype, existing)
+	for _attempt in range(UPSERT_ATTEMPTS):
+		existing = None
+		if source_name and frappe.db.exists(doctype, source_name):
+			existing = source_name
+		elif natural_key:
+			existing = frappe.db.get_value(doctype, natural_key, "name")
+
+		values = _writable_values(doctype, body, skip=skip)
+
+		if existing:
+			doc = frappe.get_doc(doctype, existing)
+			changed = _changed_fields(doc, values)
+			if not changed:
+				return {
+					"status": "skipped",
+					"name": doc.name,
+					"source_name": source_name,
+					"message": f"{doctype} on target already matches the source",
+				}
+			try:
+				_write_fields(doc, values, changed)
+				doc.flags.ignore_permissions = True
+				doc.save(ignore_permissions=True)
+				return {
+					"status": "updated",
+					"name": doc.name,
+					"source_name": source_name,
+					"fields": changed,
+				}
+			except frappe.TimestampMismatchError:
+				# another push changed the document while we were saving it
+				_refresh_snapshot()
+				continue
+
+		doc = frappe.get_doc({"doctype": doctype, "name": source_name})
 		_set_fields(doc, doctype, body, skip=skip)
 		doc.flags.ignore_permissions = True
-		doc.save(ignore_permissions=True)
-		return {"status": "updated", "name": doc.name, "source_name": source_name}
+		doc.flags.name_set = True
+		try:
+			doc.insert(ignore_permissions=True)
+			return {"status": "created", "name": doc.name, "source_name": source_name}
+		except frappe.DuplicateEntryError:
+			# another push created the document first
+			_refresh_snapshot()
+			continue
 
-	doc = frappe.get_doc({"doctype": doctype, "name": source_name})
-	_set_fields(doc, doctype, body, skip=skip)
-	doc.flags.ignore_permissions = True
-	doc.flags.name_set = True
-	doc.insert(ignore_permissions=True)
-	return {"status": "created", "name": doc.name, "source_name": source_name}
+	frappe.throw(
+		_("{0} {1} is being changed by another request at the same time - please retry.").format(
+			_(doctype), source_name
+		)
+	)
 
 
 # ---------------------------------------------------------------------------
 # whitelisted endpoints
 # ---------------------------------------------------------------------------
+
+
+CUSTOMER_SKIP = {"name", "customer_primary_address", "links", "customer_group"}
+
+
+def _find_customer(body):
+	"""The customer that already exists on the target, if any."""
+	if body.get("name") and frappe.db.exists("Customer", body["name"]):
+		return body["name"]
+	if body.get("customer_name"):
+		return frappe.db.get_value("Customer", {"customer_name": body["customer_name"]}, "name")
+	return None
+
+
+def _customer_values(body):
+	"""The values a customer push wants to write on the target.
+
+	The customer group is a classification, not an accounting attribute.
+	On these sites nothing hangs off it - no pricing rule, tax rule, price
+	list, payment term, credit limit or account - and the decision is to
+	keep it empty on both sites.
+
+	It is cleared *before* the save, so ERPNext's ``validate_customer_group``
+	never sees a value.  That validation refuses a group-type (a node with
+	``is_group = 1``, such as the tree root "All Customer Groups"), and a
+	single unusable group would otherwise cost the whole customer.
+	"""
+	values = _writable_values("Customer", body, skip=CUSTOMER_SKIP)
+	values["customer_group"] = None
+	return values
+
+
+def _upsert_customer(body):
+	"""Create or update the customer on the target.
+
+	Returns ``(doc, status, changed)``.
+
+	The source pushes the same customer again and again - the event hook
+	fires on every change, the hourly reconciler pushes whatever it finds and
+	a Sales Order pushes its customer again.  Every one of those pushes used
+	to write the document, which bumped ``modified`` and created a version
+	row; a push that arrived while another one was still running then failed
+	with "duplicate entry" or with "has been modified after you have
+	opened it".
+
+	The document is therefore compared with the payload first and is only
+	written when something actually differs.  A push that carries the data
+	the target already has is a no-op.
+	"""
+	for _attempt in range(UPSERT_ATTEMPTS):
+		existing = _find_customer(body)
+		values = _customer_values(body)
+
+		if existing:
+			doc = frappe.get_doc("Customer", existing)
+			changed = _changed_fields(doc, values)
+			if not changed:
+				return doc, "skipped", changed
+			try:
+				_write_fields(doc, values, changed)
+				doc.flags.ignore_permissions = True
+				doc.save(ignore_permissions=True)
+				return doc, "updated", changed
+			except frappe.TimestampMismatchError:
+				# another push changed the customer while we were saving it
+				_refresh_snapshot()
+				continue
+
+		doc = frappe.get_doc({"doctype": "Customer", "name": body.get("name") or body.get("customer_name")})
+		_write_fields(doc, values, list(values))
+		doc.flags.ignore_permissions = True
+		doc.flags.name_set = True
+		try:
+			doc.insert(ignore_permissions=True)
+			return doc, "created", list(values)
+		except frappe.DuplicateEntryError:
+			# another push created the customer first
+			_refresh_snapshot()
+			continue
+
+	frappe.throw(
+		_("Customer {0} is being changed by another request at the same time - please retry.").format(
+			body.get("customer_name")
+		)
+	)
 
 
 @frappe.whitelist()
@@ -242,28 +430,7 @@ def upsert_customer(payload=None):
 	if not customer_name:
 		frappe.throw(_("customer_name is required"))
 
-	existing = None
-	if body.get("name") and frappe.db.exists("Customer", body.get("name")):
-		existing = body.get("name")
-	elif customer_name:
-		existing = frappe.db.get_value("Customer", {"customer_name": customer_name}, "name")
-
-	skip = {"name", "customer_primary_address", "links", "customer_group"}
-	if existing:
-		doc = frappe.get_doc("Customer", existing)
-		_set_fields(doc, "Customer", body, skip=skip)
-		_clear_customer_group(doc)
-		doc.flags.ignore_permissions = True
-		doc.save(ignore_permissions=True)
-		status = "updated"
-	else:
-		doc = frappe.get_doc({"doctype": "Customer", "name": body.get("name") or customer_name})
-		_set_fields(doc, "Customer", body, skip=skip)
-		_clear_customer_group(doc)
-		doc.flags.ignore_permissions = True
-		doc.flags.name_set = True
-		doc.insert(ignore_permissions=True)
-		status = "created"
+	doc, status, changed = _upsert_customer(body)
 
 	logbook.log_sync(
 		entity="Customer",
@@ -272,25 +439,120 @@ def upsert_customer(payload=None):
 		target_doctype="Customer",
 		target_docname=doc.name,
 		status="Success",
+		details={"status": status, "fields": changed},
 		source_site=body.get("_source_site"),
 	)
-	return {"status": status, "name": doc.name, "source_name": body.get("name")}
+	return {
+		"status": status,
+		"name": doc.name,
+		"source_name": body.get("name"),
+		"fields": changed,
+	}
 
 
-def _clear_customer_group(doc):
-	"""Keep the customer group empty on the target.
+ADDRESS_SKIP = {"name", "links"}
 
-	The customer group is a classification, not an accounting attribute.
-	On these sites nothing hangs off it - no pricing rule, tax rule, price
-	list, payment term, credit limit or account - and the decision is to
-	keep it empty on both sites.
 
-	It is cleared *before* the save, so ERPNext's ``validate_customer_group``
-	never sees a value.  That validation refuses a group-type (a node with
-	``is_group = 1``, such as the tree root "All Customer Groups"), and a
-	single unusable group would otherwise cost the whole customer.
+def _find_address(body):
+	"""The address that already exists on the target, if any."""
+	if body.get("name") and frappe.db.exists("Address", body["name"]):
+		return body["name"]
+	title = body.get("address_title")
+	address_type = body.get("address_type")
+	if title and address_type:
+		return frappe.db.get_value(
+			"Address", {"address_title": title, "address_type": address_type}, "name"
+		)
+	return None
+
+
+def _link_keys(rows):
+	return {(row.get("link_doctype"), row.get("link_name")) for row in rows or []}
+
+
+def _upsert_address(body):
+	"""Create or update the address on the target.
+
+	Returns ``(doc, status, changed)``.
+
+	Like the customer, an address that already carries the incoming data is
+	left alone: the repeated pushes that come with every invoice must not
+	write the document, because that would bump its ``modified`` and would
+	race with the push that is running at the same time.
 	"""
-	doc.set("customer_group", None)
+	for _attempt in range(UPSERT_ATTEMPTS):
+		existing = _find_address(body)
+		links = _link_rows(body.get("links"))
+		matched_by_name = bool(existing) and body.get("name") == existing
+
+		skip = set(ADDRESS_SKIP)
+		if existing and not matched_by_name:
+			# The target address was found by (address_title, address_type) and not
+			# by name, so it is a *different* document that merely shares the
+			# natural key (the source has duplicate addresses with the same
+			# title/type).  Overwriting its links would silently unlink another
+			# customer, so the links are merged and the target keeps its own
+			# is_primary_address flag.
+			skip.add("is_primary_address")
+
+		values = _writable_values("Address", body, skip=skip)
+
+		if existing:
+			doc = frappe.get_doc("Address", existing)
+			changed = _changed_fields(doc, values)
+
+			current_links = _link_keys(doc.get("links") or [])
+			incoming_links = _link_keys(links)
+			if matched_by_name:
+				links_changed = current_links != incoming_links
+			else:
+				links_changed = not incoming_links.issubset(current_links)
+			if links_changed:
+				changed.append("links")
+
+			if not changed:
+				return doc, "skipped", changed
+
+			try:
+				_write_fields(doc, values, [f for f in changed if f != "links"])
+				if links_changed:
+					if matched_by_name:
+						doc.links = []
+						for link in links:
+							doc.append("links", link)
+					else:
+						have = _link_keys(doc.get("links") or [])
+						for link in links:
+							if (link["link_doctype"], link["link_name"]) in have:
+								continue
+							doc.append("links", link)
+				doc.flags.ignore_permissions = True
+				doc.save(ignore_permissions=True)
+				return doc, "updated", changed
+			except frappe.TimestampMismatchError:
+				# another push changed the address while we were saving it
+				_refresh_snapshot()
+				continue
+
+		doc = frappe.get_doc({"doctype": "Address", "name": body.get("name")})
+		_write_fields(doc, values, list(values))
+		doc.flags.ignore_permissions = True
+		doc.flags.name_set = True
+		for link in links:
+			doc.append("links", link)
+		try:
+			doc.insert(ignore_permissions=True)
+			return doc, "created", list(values) + ["links"]
+		except frappe.DuplicateEntryError:
+			# another push created the address first
+			_refresh_snapshot()
+			continue
+
+	frappe.throw(
+		_("Address {0} is being changed by another request at the same time - please retry.").format(
+			body.get("name")
+		)
+	)
 
 
 @frappe.whitelist()
@@ -299,54 +561,7 @@ def upsert_address(payload=None):
 	_authorise(body)
 	_guard_doctype("Address")
 
-	title = body.get("address_title")
-	address_type = body.get("address_type")
-
-	existing = None
-	if body.get("name") and frappe.db.exists("Address", body.get("name")):
-		existing = body.get("name")
-	elif title and address_type:
-		existing = frappe.db.get_value(
-			"Address", {"address_title": title, "address_type": address_type}, "name"
-		)
-
-	skip = {"name", "links"}
-	links = _link_rows(body.get("links"))
-
-	if existing:
-		doc = frappe.get_doc("Address", existing)
-		matched_by_name = body.get("name") == existing
-		if not matched_by_name:
-			# The target address was found by (address_title, address_type) and not
-			# by name, so it is a *different* document that merely shares the
-			# natural key (the source has duplicate addresses with the same
-			# title/type).  Overwriting its links would silently unlink another
-			# customer, so the links are merged and the target keeps its own
-			# is_primary_address flag.
-			skip.add("is_primary_address")
-		_set_fields(doc, "Address", body, skip=skip)
-		doc.flags.ignore_permissions = True
-		if matched_by_name:
-			doc.links = []
-			for link in links:
-				doc.append("links", link)
-		else:
-			have = {(row.link_doctype, row.link_name) for row in (doc.get("links") or [])}
-			for link in links:
-				if (link["link_doctype"], link["link_name"]) in have:
-					continue
-				doc.append("links", link)
-		doc.save(ignore_permissions=True)
-		status = "updated"
-	else:
-		doc = frappe.get_doc({"doctype": "Address", "name": body.get("name")})
-		_set_fields(doc, "Address", body, skip=skip)
-		doc.flags.ignore_permissions = True
-		doc.flags.name_set = True
-		for link in links:
-			doc.append("links", link)
-		doc.insert(ignore_permissions=True)
-		status = "created"
+	doc, status, changed = _upsert_address(body)
 
 	# Keep the customer -> primary address relation in sync, but never replace a
 	# primary address the target already has: the source pushes the
@@ -360,7 +575,11 @@ def upsert_address(payload=None):
 			if frappe.db.get_value("Customer", link.link_name, "customer_primary_address"):
 				continue
 			frappe.db.set_value(
-				"Customer", link.link_name, "customer_primary_address", doc.name
+				"Customer",
+				link.link_name,
+				"customer_primary_address",
+				doc.name,
+				update_modified=False,
 			)
 
 	logbook.log_sync(
@@ -370,9 +589,15 @@ def upsert_address(payload=None):
 		target_doctype="Address",
 		target_docname=doc.name,
 		status="Success",
+		details={"status": status, "fields": changed},
 		source_site=body.get("_source_site"),
 	)
-	return {"status": status, "name": doc.name, "source_name": body.get("name")}
+	return {
+		"status": status,
+		"name": doc.name,
+		"source_name": body.get("name"),
+		"fields": changed,
+	}
 
 
 @frappe.whitelist()
@@ -387,7 +612,23 @@ def set_customer_primary_address(payload=None):
 	if not frappe.db.exists("Address", address):
 		return {"status": "skipped", "message": f"Address {address} not found on target"}
 
-	frappe.db.set_value("Customer", customer, "customer_primary_address", address)
+	if frappe.db.get_value("Customer", customer, "customer_primary_address") == address:
+		return {
+			"status": "skipped",
+			"name": customer,
+			"message": f"primary address -> {address}",
+		}
+
+	# ``update_modified=False``: the relation is written by the bridge, not by
+	# a person, and a bumped timestamp would make an open customer form
+	# stale for no reason.
+	frappe.db.set_value(
+		"Customer",
+		customer,
+		"customer_primary_address",
+		address,
+		update_modified=False,
+	)
 	return {"status": "updated", "name": customer, "message": f"primary address -> {address}"}
 
 
@@ -409,36 +650,47 @@ def upsert_item(payload=None):
 	if not item_code:
 		frappe.throw(_("item_code is required"))
 
-	if frappe.db.exists("Item", item_code):
-		return _update_existing_item(item_code, body)
+	for _attempt in range(UPSERT_ATTEMPTS):
+		if frappe.db.exists("Item", item_code):
+			return _update_existing_item(item_code, body)
 
-	# ``item_code`` is the naming field of an Item.  It must be copied
-	# explicitly: ``flags.name_set`` skips the autonamer, so ``Item.autoname()``
-	# never gets the chance to derive ``item_code`` from the name.
-	skip = {"name", "taxes"}
-	doc = frappe.get_doc({"doctype": "Item", "name": item_code})
-	_set_fields(doc, "Item", body, skip=skip)
-	doc.flags.ignore_permissions = True
-	doc.flags.name_set = True
-	for row in body.get("taxes") or []:
-		doc.append("taxes", {k: v for k, v in row.items() if k in payload_mod.ITEM_TAX_FIELDS})
-	doc.insert(ignore_permissions=True)
+		# ``item_code`` is the naming field of an Item.  It must be copied
+		# explicitly: ``flags.name_set`` skips the autonamer, so ``Item.autoname()``
+		# never gets the chance to derive ``item_code`` from the name.
+		skip = {"name", "taxes"}
+		doc = frappe.get_doc({"doctype": "Item", "name": item_code})
+		_set_fields(doc, "Item", body, skip=skip)
+		doc.flags.ignore_permissions = True
+		doc.flags.name_set = True
+		for row in body.get("taxes") or []:
+			doc.append("taxes", {k: v for k, v in row.items() if k in payload_mod.ITEM_TAX_FIELDS})
+		try:
+			doc.insert(ignore_permissions=True)
+		except frappe.DuplicateEntryError:
+			# another push created the item first
+			_refresh_snapshot()
+			continue
 
-	logbook.log_sync(
-		entity="Item",
-		source_doctype="Item",
-		source_docname=body.get("name") or item_code,
-		target_doctype="Item",
-		target_docname=doc.name,
-		status="Success",
-		source_site=body.get("_source_site"),
+		logbook.log_sync(
+			entity="Item",
+			source_doctype="Item",
+			source_docname=body.get("name") or item_code,
+			target_doctype="Item",
+			target_docname=doc.name,
+			status="Success",
+			source_site=body.get("_source_site"),
+		)
+		return {"status": "created", "name": doc.name, "source_name": body.get("name")}
+
+	frappe.throw(
+		_("Item {0} is being changed by another request at the same time - please retry.").format(
+			item_code
+		)
 	)
-	return {"status": "created", "name": doc.name, "source_name": body.get("name")}
 
 
 def _update_existing_item(item_code, body):
 	"""Bring an existing target item back in line with the source."""
-	doc = frappe.get_doc("Item", item_code)
 	settings = config.get_settings()
 
 	if not config.flag(settings, "update_existing_items", True):
@@ -449,65 +701,79 @@ def _update_existing_item(item_code, body):
 		}
 
 	pinned = item_code in config.get_pinned_tax_items()
-	changed = []
 
-	# The target's meta decides what may be written: a field the target does
-	# not have, a Link that does not resolve there and a Select value outside
-	# the target's options are all skipped, exactly as on creation.
-	for fieldname, field in _meta_field_map("Item").items():
-		if fieldname in ("name", "item_code", "company"):
-			continue
-		if field.fieldtype in ("Table", "Table MultiSelect"):
-			continue
-		if fieldname not in body:
-			continue
-		value = body[fieldname]
-		if value is None:
-			continue
-		if field.fieldtype == "Link":
-			if not frappe.db.exists(field.options, value):
+	for _attempt in range(UPSERT_ATTEMPTS):
+		doc = frappe.get_doc("Item", item_code)
+		changed = []
+
+		# The target's meta decides what may be written: a field the target does
+		# not have, a Link that does not resolve there and a Select value outside
+		# the target's options are all skipped, exactly as on creation.
+		for fieldname, field in _meta_field_map("Item").items():
+			if fieldname in ("name", "item_code", "company"):
 				continue
-		elif field.fieldtype == "Select":
-			options = [option for option in (field.options or "").split("\n") if option]
-			if options and value not in options:
+			if field.fieldtype in ("Table", "Table MultiSelect"):
 				continue
-		if doc.get(fieldname) != value:
-			changed.append(fieldname)
-			doc.set(fieldname, value)
+			if fieldname not in body:
+				continue
+			value = body[fieldname]
+			if value is None:
+				continue
+			if field.fieldtype == "Link":
+				if not frappe.db.exists(field.options, value):
+					continue
+			elif field.fieldtype == "Select":
+				options = [option for option in (field.options or "").split("\n") if option]
+				if options and value not in options:
+					continue
+			if doc.get(fieldname) != value:
+				changed.append(fieldname)
+				doc.set(fieldname, value)
 
-	# The tax rows live in the Item Tax child table.
-	incoming = body.get("taxes") or []
-	if incoming and not pinned:
-		current = {(row.item_tax_template, row.tax_category): row for row in doc.taxes}
-		wanted = {(row.get("item_tax_template"), row.get("tax_category")): row for row in incoming}
-		if set(current) != set(wanted):
-			changed.append("taxes")
-			for row in list(doc.taxes):
-				doc.remove(row)
-			for row in incoming:
-				doc.append("taxes", {k: v for k, v in row.items() if k in payload_mod.ITEM_TAX_FIELDS})
+		# The tax rows live in the Item Tax child table.
+		incoming = body.get("taxes") or []
+		if incoming and not pinned:
+			current = {(row.item_tax_template, row.tax_category): row for row in doc.taxes}
+			wanted = {(row.get("item_tax_template"), row.get("tax_category")): row for row in incoming}
+			if set(current) != set(wanted):
+				changed.append("taxes")
+				for row in list(doc.taxes):
+					doc.remove(row)
+				for row in incoming:
+					doc.append("taxes", {k: v for k, v in row.items() if k in payload_mod.ITEM_TAX_FIELDS})
 
-	if not changed:
-		return {
-			"status": "skipped",
-			"name": item_code,
-			"message": "Item on target already matches the source",
-		}
+		if not changed:
+			return {
+				"status": "skipped",
+				"name": item_code,
+				"message": "Item on target already matches the source",
+			}
 
-	doc.flags.ignore_permissions = True
-	doc.save(ignore_permissions=True)
+		try:
+			doc.flags.ignore_permissions = True
+			doc.save(ignore_permissions=True)
+		except frappe.TimestampMismatchError:
+			# another push changed the item while we were saving it
+			_refresh_snapshot()
+			continue
 
-	logbook.log_sync(
-		entity="Item",
-		source_doctype="Item",
-		source_docname=body.get("name") or item_code,
-		target_doctype="Item",
-		target_docname=doc.name,
-		status="Success",
-		details={"updated": changed, "tax_template_pinned": pinned},
-		source_site=body.get("_source_site"),
+		logbook.log_sync(
+			entity="Item",
+			source_doctype="Item",
+			source_docname=body.get("name") or item_code,
+			target_doctype="Item",
+			target_docname=doc.name,
+			status="Success",
+			details={"updated": changed, "tax_template_pinned": pinned},
+			source_site=body.get("_source_site"),
+		)
+		return {"status": "updated", "name": doc.name, "fields": changed}
+
+	frappe.throw(
+		_("Item {0} is being changed by another request at the same time - please retry.").format(
+			item_code
+		)
 	)
-	return {"status": "updated", "name": doc.name, "fields": changed}
 
 
 @frappe.whitelist()
@@ -618,7 +884,17 @@ def upsert_sales_order(payload=None):
 		for row in doc.items:
 			row.item_tax_template = zero_tax_template
 
-	doc.insert(ignore_permissions=True)
+	try:
+		doc.insert(ignore_permissions=True)
+	except frappe.DuplicateEntryError:
+		# another push created the order first - orders are never overwritten,
+		# so the order that is already there is the answer
+		_refresh_snapshot()
+		return {
+			"status": "skipped",
+			"name": name,
+			"message": "Sales Order already exists on target (orders are never overwritten)",
+		}
 	_advance_series(doc)
 	doc.submit()
 
