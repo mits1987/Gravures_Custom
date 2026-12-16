@@ -303,8 +303,12 @@ def verify_signature(envelope, public_keys=None):
 	signed = envelope[:-SIGNATURE_LENGTH]
 	signature = envelope[-SIGNATURE_LENGTH:]
 	for name, key in public_keys or load_certificates():
+		# ``key`` is either a public key object (tests pass one directly) or
+		# an x509 certificate (load_certificates() returns certificates).
+		# Extract the public key in both cases.
+		public_key = key.public_key() if hasattr(key, "public_key") else key
 		try:
-			key.verify(signature, signed, padding.PKCS1v15(), hashes.SHA256())
+			public_key.verify(signature, signed, padding.PKCS1v15(), hashes.SHA256())
 			return True, name
 		except InvalidSignature:
 			continue
