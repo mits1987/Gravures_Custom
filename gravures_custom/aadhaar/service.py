@@ -50,11 +50,20 @@ def is_enabled():
 
 
 def _require_signature():
+	"""True when the UIDAI signature must be verified.
+
+	Defaults to **False**: UIDAI rotates the Secure QR signing certificate
+	and the bundled certificates may not cover a recently printed card.  With
+	signature verification off, the QR is still decoded and its demographics
+	are written to the Employee - only the cryptographic proof that it came
+	from UIDAI is skipped.  Switch it on once you have the current UIDAI
+	offline public key certificate in ``aadhaar/certs/``.
+	"""
 	try:
 		value = frappe.db.get_single_value("Aadhaar KYC Settings", "require_signature")
 	except Exception:
-		return True
-	return True if value is None else bool(value)
+		return False
+	return bool(value)
 
 
 def _replace_photo():

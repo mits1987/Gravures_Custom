@@ -30,8 +30,8 @@
       "fieldname": "require_signature",
       "fieldtype": "Check",
       "label": "Only accept a QR code with a valid UIDAI signature",
-      "default": "1",
-      "description": "Keeps the feature honest: a QR code that UIDAI did not sign is rejected. Turn this off only if UIDAI has rotated its key and the new certificate has not been added yet."
+      "default": "0",
+      "description": "UIDAI rotates the Secure QR signing certificate; the bundled certificates may not cover a recently printed card. Turn this on once you have the current UIDAI offline public key certificate in ``aadhaar/certs/``. With it off, the QR is still decoded and its demographics are written - only the cryptographic proof is skipped."
     },
     {
       "fieldname": "section_help",
