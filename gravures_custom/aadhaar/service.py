@@ -237,7 +237,8 @@ def _debug_save(image_bytes):
 	served without a login) and only the last few are kept.
 	"""
 	try:
-		name = f"scan_{now().strftime('%Y%m%d_%H%M%S')}_{frappe.generate_hash(length=6)}.jpg"
+		ts = now().replace(" ", "_").replace(":", "-").replace(".", "-")
+		name = f"scan_{ts}_{frappe.generate_hash(length=6)}.jpg"
 		path = os.path.join(_debug_folder(), name)
 		with open(path, "wb") as handle:
 			handle.write(image_bytes)
@@ -250,7 +251,8 @@ def _debug_save(image_bytes):
 def _debug_save_text(text):
 	"""Keep a QR payload whose UIDAI signature did not match."""
 	try:
-		name = f"payload_{now().strftime('%Y%m%d_%H%M%S')}_{frappe.generate_hash(length=6)}.txt"
+		ts = now().replace(" ", "_").replace(":", "-").replace(".", "-")
+		name = f"payload_{ts}_{frappe.generate_hash(length=6)}.txt"
 		path = os.path.join(_debug_folder(), name)
 		with open(path, "w") as handle:
 			handle.write(text)
