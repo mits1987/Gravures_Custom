@@ -46,6 +46,7 @@ import zlib
 from datetime import datetime
 from pathlib import Path
 
+import frappe
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import padding
@@ -302,18 +303,31 @@ def verify_signature(envelope, public_keys=None):
 	"""
 	signed = envelope[:-SIGNATURE_LENGTH]
 	signature = envelope[-SIGNATURE_LENGTH:]
-	for name, key in public_keys or load_certificates():
-		# ``key`` is either a public key object (tests pass one directly) or
-		# an x509 certificate (load_certificates() returns certificates).
-		# Extract the public key in both cases.
-		public_key = key.public_key() if hasattr(key, "public_key") else key
-		try:
-			public_key.verify(signature, signed, padding.PKCS1v15(), hashes.SHA256())
-			return True, name
-		except InvalidSignature:
-			continue
-		except Exception:
-			continue
+	keys = public_keys or load_certificates()
+
+	# UIDAI signs with PKCS#1 v1.5 padding.  Try that first for every
+	# certificate, then fall back to PSS only if nothing matched.
+	for padding_scheme in (padding.PKCS1v15(), padding.PSS(
+		mgf=padding.MGF1(hashes.SHA256()),
+		salt_length=padding.PSS.MAX_LENGTH
+	)):
+		for name, key in keys:
+			public_key = key.public_key() if hasattr(key, "public_key") else key
+			try:
+				public_key.verify(signature, signed, padding_scheme, hashes.SHA256())
+				return True, name
+			except InvalidSignature:
+				continue
+			except Exception:
+				continue
+
+	try:
+		frappe.logger().info(
+			"Aadhaar QR: signature did not verify against any of "
+			f"{len(keys)} bundled UIDAI certificates"
+		)
+	except Exception:
+		pass
 	return False, ""
 
 
@@ -413,6 +427,8 @@ def photo_as_jpeg(data):
 	if mime is None:
 		return None
 
+	# PIL can read JPEG and PNG but NOT JPEG 2000 - which is what UIDAI puts
+	# into the Secure QR.  Fall back to OpenCV (built with OpenJPEG) for that.
 	try:
 		from PIL import Image
 
@@ -423,6 +439,23 @@ def photo_as_jpeg(data):
 		buffer = io.BytesIO()
 		image.save(buffer, format="JPEG", quality=90)
 		return buffer.getvalue()
+	except Exception:
+		pass
+
+	try:
+		import cv2
+		import numpy as np
+
+		nparr = np.frombuffer(data, np.uint8)
+		image = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
+		if image is None:
+			return None
+		success, encoded = cv2.imencode(
+			".jpg", image, [int(cv2.IMWRITE_JPEG_QUALITY), 90]
+		)
+		if not success:
+			return None
+		return encoded.tobytes()
 	except Exception:
 		return None
 
