@@ -8,6 +8,13 @@ app_description = "Gravure engraving production, dispatch and the Kreativ Gravur
 app_email = "info@kreativ.com"
 app_license = "license"
 
+# Override the portal route to use gravures_custom's template.
+# to_route must be "portal" (not "gravures_custom/portal") because set_template_path
+# looks for www/<to_route>.html in each app. The actual file is www/portal.html.
+website_route_rules = [
+    {"from_route": "/portal", "to_route": "portal"}
+]
+
 # The app's mark on the apps screen. A plain SVG in `public/` is served from
 # `/assets/gravures_custom/` through the symlink `sites/assets/gravures_custom`
 # points at, so it needs no build step.

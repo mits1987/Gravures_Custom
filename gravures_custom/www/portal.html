@@ -13,6 +13,27 @@
 {% endblock %}
 
 {% block page_content %}
+<style>
+.portal-dashboard { padding: 0.25rem 0 1rem; }
+.portal-dashboard-title { font-size: 1.25rem; font-weight: 700; color: var(--text-color, #171717); }
+.portal-dashboard-period { font-size: 0.875rem; color: var(--text-light, #7c7c7c); margin-top: 2px; }
+.portal-metric-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 16px; margin-top: 20px; }
+.portal-metric { background: var(--bg-color, #fff); border: 1px solid var(--border-color, #e2e2e2); border-radius: var(--radius-lg, 12px); padding: 18px 20px; box-shadow: var(--shadow-sm, 0 1px 2px rgba(0, 0, 0, 0.05)); min-width: 0; }
+.portal-metric-label { font-size: 0.78rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-light, #7c7c7c); }
+.portal-metric-value { font-size: 2.25rem; font-weight: 700; line-height: 1.15; margin-top: 8px; color: var(--text-color, #171717); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.portal-metric-hint { font-size: 0.8rem; color: var(--text-light, #7c7c7c); margin-top: 6px; }
+.portal-dashboard-note { margin: 20px 0 0; font-size: 0.8rem; color: var(--text-light, #7c7c7c); }
+@media (max-width: 576px) {
+	.portal-metric-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+	.portal-metric { padding: 14px 16px; }
+	.portal-metric-value { font-size: 1.75rem; }
+}
+
+/* Constrain second chart size */
+#delivery-time-chart-2 {
+	max-height: 180px;
+}
+</style>
 {% if not doctype %}
     {% if dashboard and dashboard.available %}
     <div class="portal-dashboard">
@@ -44,6 +65,14 @@
                 <div class="card">
                     <div class="card-header d-flex justify-content-between align-items-center">
                         <h5 class="mb-0" id="analysis-title"></h5>
+                        <div class="d-flex align-items-center gap-2">
+                            <label class="form-label mb-0" style="font-size: 0.85rem; color: var(--text-light, #7c7c7c);">{{ _("Period") }}:</label>
+                            <select id="period-filter" class="form-select form-select-sm" style="width: auto; max-width: 130px; font-size: 0.85rem;">
+                                <option value="3m">{{ _("3 Months") }}</option>
+                                <option value="6m" selected>{{ _("6 Months") }}</option>
+                                <option value="12m">{{ _("12 Months") }}</option>
+                            </select>
+                        </div>
                         <small class="text-muted" id="analysis-total-orders"></small>
                     </div>
                     <div class="card-body" id="delivery-analysis-body">
@@ -57,9 +86,7 @@
     </div>
 
     {% if not dashboard or not dashboard.available %}
-    {# No dashboard on this site yet - show delivery analysis instead #}
-    {% else %}
-    <div>{{ _("Welcome to the Portal") }}</div>
+    {# No dashboard on this site yet - delivery analysis container shows above #}
     {% endif %}
 {% else %}
     {% if introduction %}
@@ -75,6 +102,9 @@
 
 {%- raw %}
 <script>
+// Current period state, synced with the dropdown
+let currentPeriod = '6m';
+
 document.addEventListener('DOMContentLoaded', function() {
     // Load delivery time analysis on portal home page
     if (!document.getElementById('delivery-time-analysis-container')) return;
@@ -82,16 +112,33 @@ document.addEventListener('DOMContentLoaded', function() {
     // Set static translated text immediately
     document.getElementById('analysis-title').textContent = frappe._('Delivery Time Analysis');
     
-    loadDeliveryTimeAnalysis();
+    // Set up period filter change handler
+    const initialPeriodSelect = document.getElementById('period-filter');
+    if (initialPeriodSelect) {
+        initialPeriodSelect.addEventListener('change', function() {
+            currentPeriod = this.value;
+            loadDeliveryTimeAnalysis(this.value);
+        });
+    }
+    
+    loadDeliveryTimeAnalysis('6m');
 });
 
-async function loadDeliveryTimeAnalysis() {
+async function loadDeliveryTimeAnalysis(period) {
+    currentPeriod = period;
     const container = document.getElementById('delivery-time-analysis-container');
     if (!container) return;
     
+    // Show spinner in body only (preserve header with dropdown)
+    const body = document.getElementById('delivery-analysis-body');
+    if (body) {
+        body.innerHTML = '<div class="text-center py-4"><div class="spinner-border text-primary" role="status" aria-label="{{ _("Loading delivery analysis...") }}"></div></div>';
+    }
+    
     try {
         const response = await frappe.call({
-            method: 'gravures_custom.portal.delivery_time_analysis.get_delivery_time_data'
+            method: 'gravures_custom.portal.delivery_time_analysis.get_delivery_time_data',
+            args: { period: period }
         });
         
         if (response.message && !response.message.error) {
@@ -111,115 +158,151 @@ function renderDeliveryAnalysis(data) {
     const summary = data.summary;
     const chartData = data.chart;
     
-    const html = `
-        <div class="card">
-            <div class="card-header d-flex justify-content-between align-items-center">
-                <h5 class="mb-0">${frappe._('Delivery Time Analysis')}</h5>
-                <small class="text-muted" id="analysis-total-orders">${summary.total_orders} ${frappe._('orders analyzed')}</small>
-            </div>
-            <div class="card-body">
-                <!-- Summary Cards -->
-                <div class="row mb-4">
-                    <div class="col-md-3">
-                        <div class="card text-center bg-light">
-                            <div class="card-body">
-                                <h6 class="card-title text-muted">${frappe._('Total Delivered')}</h6>
-                                <h3 class="text-primary mb-0">${summary.total_orders}</h3>
-                            </div>
-                        </div>
-                    </div>
-                    <div class="col-md-3">
-                        <div class="card text-center bg-light">
-                            <div class="card-body">
-                                <h6 class="card-title text-muted">${frappe._('Avg Delivery')}</h6>
-                                <h3 class="text-info mb-0">${summary.avg_delivery_days} ${frappe._('days')}</h3>
-                            </div>
-                        </div>
-                    </div>
-                    <div class="col-md-3">
-                        <div class="card text-center bg-light">
-                            <div class="card-body">
-                                <h6 class="card-title text-muted">${frappe._('On-Time')} (${frappe._('≤3 days')})</h6>
-                                <h3 class="text-success mb-0">${calculateOnTimePct(data)}%</h3>
-                            </div>
-                        </div>
-                    </div>
-                    <div class="col-md-3">
-                        <div class="card text-center bg-light">
-                            <div class="card-body">
-                                <h6 class="card-title text-muted">${frappe._('Last Updated')}</h6>
-                                <small class="text-muted">${new Date().toLocaleDateString()}</small>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-                
-                <!-- Chart -->
-                <div class="row mb-4">
-                    <div class="col-12">
-                        <canvas id="delivery-time-chart" height="250"></canvas>
-                    </div>
-                </div>
-                
-                <!-- Breakdown Table -->
-                <div class="row">
-                    <div class="col-12">
-                        <div class="table-responsive">
-                            <table class="table table-sm table-striped">
-                                <thead>
-                                    <tr>
-                                        <th>${frappe._('Delivery Time')}</th>
-                                        <th class="text-center">${frappe._('Orders')}</th>
-                                        <th class="text-center">${frappe._('Percentage')}</th>
-                                        <th>${frappe._('Visual')}</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    ${summary.buckets.map(bucket => {
-                                        const pct = summary.total_orders > 0 ? ((bucket.count / summary.total_orders) * 100).toFixed(1) : 0;
-                                        const barWidth = summary.total_orders > 0 ? (bucket.count / summary.total_orders) * 100 : 0;
-                                        return `
-                                            <tr>
-                                                <td><strong>${bucket.label}</strong></td>
-                                                <td class="text-center">${bucket.count}</td>
-                                                <td class="text-center">${pct}%</td>
-                                                <td>
-                                                    <div class="progress" style="height: 20px;">
-                                                        <div class="progress-bar" role="progressbar" 
-                                                             style="width: ${barWidth}%; background-color: ${bucket.color};" 
-                                                             aria-valuenow="${bucket.count}" aria-valuemin="0" aria-valuemax="${summary.total_orders}">
-                                                            ${bucket.count > 0 ? bucket.count : ''}
-                                                        </div>
-                                                    </div>
-                                                </td>
-                                            </tr>
-                                        `;
-                                    }).join('')}
-                                </tbody>
-                            </table>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </div>
-    `;
+    // Build period dropdown HTML with correct option selected
+    const periodOptions = [
+        { value: '3m', label: frappe._('3 Months') },
+        { value: '6m', label: frappe._('6 Months') },
+        { value: '12m', label: frappe._('12 Months') }
+    ];
+    const periodSelectHtml = periodOptions.map(opt => {
+        const selected = opt.value === currentPeriod ? 'selected' : '';
+        return '<option value="' + opt.value + '" ' + selected + '>' + opt.label + '</option>';
+    }).join('');
+    
+    const html = '<div class="card">' +
+        '<div class="card-header d-flex justify-content-between align-items-center">' +
+        '<h5 class="mb-0">' + frappe._('Delivery Time Analysis') + '</h5>' +
+        '<div class="d-flex align-items-center gap-2">' +
+        '<label class="form-label mb-0" style="font-size: 0.85rem; color: var(--text-light, #7c7c7c);">' + frappe._('Period') + '</label>:' +
+        '<select id="period-filter" class="form-select form-select-sm" style="width: auto; max-width: 130px; font-size: 0.85rem;">' +
+        periodSelectHtml +
+        '</select>' +
+        '</div>' +
+        '</div>' +
+        '<div class="card-body">' +
+        '<div class="row mb-4">' +
+        '<div class="col-md-3">' +
+        '<div class="card text-center bg-light">' +
+        '<div class="card-body">' +
+        '<h6 class="card-title text-muted">' + frappe._('Total Delivered') + '</h6>' +
+        '<h3 class="text-primary mb-0">' + summary.total_orders + '</h3>' +
+        '</div>' +
+        '</div>' +
+        '</div>' +
+        '<div class="col-md-3">' +
+        '<div class="card text-center bg-light">' +
+        '<div class="card-body">' +
+        '<h6 class="card-title text-muted">' + frappe._('Avg Delivery') + '</h6>' +
+        '<h3 class="text-info mb-0">' + summary.avg_delivery_days + ' ' + frappe._('days') + '</h3>' +
+        '</div>' +
+        '</div>' +
+        '</div>' +
+        '<div class="col-md-3">' +
+        '<div class="card text-center bg-light">' +
+        '<div class="card-body">' +
+        '<h6 class="card-title text-muted">' + frappe._('On-Time') + ' (' + frappe._('≤7 days') + ')</h6>' +
+        '<h3 class="text-success mb-0">' + calculateOnTimePct(data) + '%</h3>' +
+        '</div>' +
+        '</div>' +
+        '</div>' +
+        '<div class="col-md-3">' +
+        '<div class="card text-center bg-light">' +
+        '<div class="card-body">' +
+        '<h6 class="card-title text-muted">' + frappe._('Period') + '</h6>' +
+        '<small class="text-muted">' + summary.period + '</small>' +
+        '</div>' +
+        '</div>' +
+        '</div>' +
+        '</div>' +
+        
+        '<div class="row mb-4">' +
+        '<div class="col-12">' +
+        '<canvas id="delivery-time-chart" height="250"></canvas>' +
+        '</div>' +
+        '</div>' +
+        
+        '<div class="row mb-4">' +
+        '<div class="col-12">' +
+        '<div class="card">' +
+        '<div class="card-body">' +
+        '<h6 class="mb-3" style="font-size: 0.95rem; color: var(--text-color, #171717);">' + frappe._('Delivery Time Overview') + '</h6>' +
+        '<canvas id="delivery-time-chart-2" height="150"></canvas>' +
+        '</div>' +
+        '</div>' +
+        '</div>' +
+        '</div>' +
+        
+        '<div class="row">' +
+        '<div class="col-12">' +
+        '<div class="table-responsive">' +
+        '<table class="table table-sm table-striped">' +
+        '<thead>' +
+        '<tr>' +
+        '<th>' + frappe._('Delivery Time') + '</th>' +
+        '<th class="text-center">' + frappe._('Orders') + '</th>' +
+        '<th class="text-center">' + frappe._('Percentage') + '</th>' +
+        '<th>' + frappe._('Visual') + '</th>' +
+        '</tr>' +
+        '</thead>' +
+        '<tbody>' +
+        summary.buckets.map(function(bucket) {
+            const pct = summary.total_orders > 0 ? ((bucket.count / summary.total_orders) * 100).toFixed(1) : 0;
+            const barWidth = summary.total_orders > 0 ? (bucket.count / summary.total_orders) * 100 : 0;
+            return '<tr>' +
+                '<td><strong>' + bucket.label + '</strong></td>' +
+                '<td class="text-center">' + bucket.count + '</td>' +
+                '<td class="text-center">' + pct + '%</td>' +
+                '<td>' +
+                '<div class="progress" style="height: 20px;">' +
+                '<div class="progress-bar" role="progressbar" ' +
+                'style="width: ' + barWidth + '%; background-color: ' + bucket.color + ';" ' +
+                'aria-valuenow="' + bucket.count + '" aria-valuemin="0" aria-valuemax="' + summary.total_orders + '">' +
+                (bucket.count > 0 ? bucket.count : '') +
+                '</div>' +
+                '</div>' +
+                '</td>' +
+                '</tr>';
+        }).join('') +
+        '</tbody>' +
+        '</table>' +
+        '</div>' +
+        '</div>' +
+        '</div>' +
+        
+        '</div>' +
+        '</div>' +
+        '</div>';
     
     document.getElementById('delivery-time-analysis-container').innerHTML = html;
     
-    // Render chart
-    setTimeout(() => renderChart(chartData), 100);
+    // Re-attach period filter change handler after re-render
+    const periodSelectEl2 = document.getElementById('period-filter');
+    if (periodSelectEl2) {
+        periodSelectEl2.addEventListener('change', function() {
+            currentPeriod = this.value;
+            loadDeliveryTimeAnalysis(this.value);
+        });
+    }
+    
+    // Render both charts with the same data
+    setTimeout(function() {
+        renderChart(chartData, 'delivery-time-chart');
+        renderChart(chartData, 'delivery-time-chart-2');
+    }, 100);
 }
 
-function renderChart(chartData) {
-    const ctx = document.getElementById('delivery-time-chart');
+function renderChart(chartData, canvasId) {
+    const ctx = document.getElementById(canvasId);
     if (!ctx) return;
     
-    if (window.deliveryChart) {
-        window.deliveryChart.destroy();
+    // Destroy existing chart if any
+    const chartKey = 'deliveryChart_' + canvasId;
+    if (window[chartKey]) {
+        window[chartKey].destroy();
     }
     
     try {
-        window.deliveryChart = new Chart(ctx, {
+        window[chartKey] = new Chart(ctx, {
             type: 'bar',
             data: {
                 labels: chartData.labels,
@@ -247,14 +330,14 @@ function renderChart(chartData) {
                     y: {
                         beginAtZero: true,
                         ticks: { stepSize: 1 },
-                        title: { display: true, text: frappe._('Number of Orders') }
+                        title: { display: canvasId === 'delivery-time-chart', text: frappe._('Number of Orders') }
                     },
-                    x: { title: { display: true, text: frappe._('Delivery Time') } }
+                    x: { title: { display: canvasId === 'delivery-time-chart', text: frappe._('Delivery Time') } }
                 }
             }
         });
     } catch (e) {
-        console.error('Chart rendering error:', e);
+        console.error('Chart rendering error for ' + canvasId + ':', e);
     }
 }
 
@@ -262,8 +345,8 @@ function calculateOnTimePct(data) {
     const total = data.summary.total_orders;
     if (total === 0) return 0;
     const onTime = data.summary.buckets
-        .filter(b => ['1 Day', '2 Days', '3 Days'].includes(b.label))
-        .reduce((sum, b) => sum + b.count, 0);
+        .filter(function(b) { return ['1 Day', '2 Days', '3 Days', '4-5 Days', '6-7 Days'].indexOf(b.label) !== -1; })
+        .reduce(function(sum, b) { return sum + b.count; }, 0);
     return ((onTime / total) * 100).toFixed(1);
 }
 </script>
@@ -277,7 +360,9 @@ function calculateOnTimePct(data) {
         script.src = '/assets/gravures_custom/js/chart.umd.min.js';
         script.onload = function() {
             console.log('Chart.js loaded from local');
-            if (window.loadDeliveryTimeAnalysis) loadDeliveryTimeAnalysis();
+            if (window.__pendingChartLoad) {
+                window.__pendingChartLoad();
+            }
         };
         document.head.appendChild(script);
     }

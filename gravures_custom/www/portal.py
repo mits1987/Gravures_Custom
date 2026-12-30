@@ -2,9 +2,28 @@
 
 import frappe
 from frappe import _
+from frappe.utils import add_months, format_date, getdate
 from frappe.www import portal as core_portal
 
 no_cache = 1
+
+# The Insights chart the dashboard reads.
+CHART_NAME = "portal-order-status-6m-chart"
+
+# The window the dashboard shows. The chart's own query carries the same
+# window; this only labels it.
+WINDOW_MONTHS = 6
+
+# How each measure of the chart is presented. The key is the chart's own id
+# for the measure, so renaming a measure in Insights keeps the card working.
+CARDS = {
+	"orders": {"label": _("Orders"), "hint": _("Sales orders raised")},
+	"closed": {"label": _("Closed Orders"), "hint": _("Completed or closed")},
+	"open": {"label": _("Open / Not Billed"), "hint": _("Still in progress")},
+	"ontime": {
+		"label": _("On-time Delivery"),
+	},
+}
 
 
 def get_context(context, **dict_params):
@@ -18,98 +37,89 @@ def get_context(context, **dict_params):
 	if frappe.local.form_dict.doctype:
 		return context
 
-	# Add sidebar title from Portal Settings
-	portal_settings = frappe.get_doc("Portal Settings")
-	if portal_settings.sidebar_title:
-		context.sidebar_title = portal_settings.sidebar_title
+	# Add sidebar title
+	context.sidebar_title = "Navigation"
 
-	# Add delivery time analysis dashboard
-	context.delivery_dashboard = get_delivery_dashboard()
+	# Add delivery time analysis dashboard (template references context.dashboard)
+	context.dashboard = get_dashboard()
 
 	return context
 
 
-def get_delivery_dashboard():
-	"""Get delivery time analysis data for the current portal user's customer."""
-	customer = get_portal_customer()
-	if not customer:
-		return {"available": False}
+def get_dashboard():
+	"""The dashboard's numbers, as the signed-in customer may read them."""
+	dashboard = {"cards": [], "period": period_label(), "available": False}
 
-	# Get all delivery notes for this customer
-	delivery_notes = frappe.get_all(
-		"Delivery Note",
-		filters={"customer": customer, "docstatus": 1},
-		fields=["name", "posting_date"]
-	)
+	try:
+		from insights.api.view import get_chart_data
 
-	# Define buckets
-	buckets = [
-		{"label": "1 Day", "min_days": 0, "max_days": 1, "color": "#28a745"},
-		{"label": "2 Days", "min_days": 2, "max_days": 2, "color": "#20c997"},
-		{"label": "3 Days", "min_days": 3, "max_days": 3, "color": "#17a2b8"},
-		{"label": "4-5 Days", "min_days": 4, "max_days": 5, "color": "#ffc107"},
-		{"label": "6-7 Days", "min_days": 6, "max_days": 7, "color": "#fd7e14"},
-		{"label": "7-10 Days", "min_days": 8, "max_days": 10, "color": "#dc3545"},
-		{"label": "> 10 Days", "min_days": 11, "max_days": 999, "color": "#6f42c1"},
-	]
+		data = get_chart_data(chart=CHART_NAME)
+	except (ImportError, frappe.DoesNotExistError):
+		# Insights is not installed here, or the chart was never created.
+		return dashboard
+	except frappe.PermissionError:
+		# The reader may not read the chart. There is nothing to show them.
+		return dashboard
+	except Exception:
+		frappe.log_error(title="Portal dashboard")
+		return dashboard
 
-	# Initialize bucket counts
-	bucket_data = {b["label"]: 0 for b in buckets}
-	total_orders = 0
+	if data.get("not_permitted"):
+		# The reader may open the chart but not read the rows behind it.
+		return dashboard
 
-	# Process each delivery note
-	for dn in delivery_notes:
-		# Get items linked to sales orders
-		items = frappe.get_all(
-			"Delivery Note Item",
-			filters={"parent": dn.name},
-			fields=["against_sales_order"]
+	dashboard["available"] = True
+	dashboard["cards"] = build_cards(data)
+
+	return dashboard
+
+
+def build_cards(data):
+	"""The cards, in the order the chart lists its measures."""
+	chart = data.get("chart") or {}
+	columns = (chart.get("config") or {}).get("number_columns") or []
+	rows = data.get("rows") or []
+	row = rows[0] if rows else {}
+
+	cards = []
+	for column in columns:
+		name = column.get("measure_name") or column.get("id")
+		meta = CARDS.get(column.get("id")) or {}
+		cards.append(
+			{
+				"id": column.get("id"),
+				"label": meta.get("label") or name,
+				"hint": meta.get("hint"),
+				"value": format_value(row.get(name), column.get("format")),
+			}
 		)
 
-		for item in items:
-			if item.against_sales_order:
-				so = frappe.get_doc("Sales Order", item.against_sales_order)
-				order_date = so.transaction_date
-				delivery_date = dn.posting_date
+	return cards
 
-				if order_date and delivery_date:
-					diff = (delivery_date - order_date).days
-					# Find matching bucket
-					for bucket in buckets:
-						if bucket["min_days"] <= diff <= bucket["max_days"]:
-							bucket_data[bucket["label"]] += 1
-							total_orders += 1
-							break
 
-	# Calculate average delivery time
-	avg_days = 0
-	if total_orders > 0:
-		all_diffs = []
-		for dn in delivery_notes:
-			items = frappe.get_all(
-				"Delivery Note Item",
-				filters={"parent": dn.name},
-				fields=["against_sales_order"]
-			)
-			for item in items:
-				if item.against_sales_order:
-					so = frappe.get_doc("Sales Order", item.against_sales_order)
-					order_date = so.transaction_date
-					delivery_date = dn.posting_date
-					if order_date and delivery_date:
-						all_diffs.append((delivery_date - order_date).days)
-		if all_diffs:
-			avg_days = sum(all_diffs) / len(all_diffs)
+def format_value(value, number_format):
+	"""The value of a card, as the customer reads it."""
+	if value is None:
+		# A ratio with nothing behind it has no value to show.
+		return "—"
 
-	return {
-		"available": True,
-		"total_orders": total_orders,
-		"avg_delivery_days": round(avg_days, 1),
-		"buckets": [
-			{"label": b["label"], "count": bucket_data[b["label"]], "color": b["color"]}
-			for b in buckets
-		]
-	}
+	if number_format == "percent":
+		return "{0:.1f}%".format(float(value) * 100)
+
+	try:
+		return "{0:,}".format(int(value))
+	except (TypeError, ValueError):
+		return str(value)
+
+
+def period_label():
+	"""The dates the dashboard covers."""
+	today = getdate()
+	start = add_months(today, -WINDOW_MONTHS)
+
+	return "{0} - {1}".format(
+		format_date(start, "d MMM YYYY"), format_date(today, "d MMM YYYY")
+	)
 
 
 def get_portal_customer():

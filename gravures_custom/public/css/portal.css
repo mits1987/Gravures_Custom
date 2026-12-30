@@ -1,0 +1,87 @@
+/* Customer portal home - the dashboard that replaces "Welcome to the Portal". */
+
+.portal-dashboard {
+	padding: 0.25rem 0 1rem;
+}
+
+.portal-dashboard-title {
+	font-size: 1.25rem;
+	font-weight: 700;
+	color: var(--text-color, #171717);
+}
+
+.portal-dashboard-period {
+	font-size: 0.875rem;
+	color: var(--text-light, #7c7c7c);
+	margin-top: 2px;
+}
+
+.portal-metric-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+	gap: 16px;
+	margin-top: 20px;
+}
+
+.portal-metric {
+	background: var(--bg-color, #fff);
+	border: 1px solid var(--border-color, #e2e2e2);
+	border-radius: var(--radius-lg, 12px);
+	padding: 18px 20px;
+	box-shadow: var(--shadow-sm, 0 1px 2px rgba(0, 0, 0, 0.05));
+	min-width: 0;
+}
+
+.portal-metric-label {
+	font-size: 0.78rem;
+	font-weight: 600;
+	text-transform: uppercase;
+	letter-spacing: 0.04em;
+	color: var(--text-light, #7c7c7c);
+}
+
+.portal-metric-value {
+	font-size: 2.25rem;
+	font-weight: 700;
+	line-height: 1.15;
+	margin-top: 8px;
+	color: var(--text-color, #171717);
+	font-variant-numeric: tabular-nums;
+	overflow-wrap: anywhere;
+}
+
+.portal-metric-hint {
+	font-size: 0.8rem;
+	color: var(--text-light, #7c7c7c);
+	margin-top: 6px;
+}
+
+.portal-dashboard-note {
+	margin: 20px 0 0;
+	font-size: 0.8rem;
+	color: var(--text-light, #7c7c7c);
+}
+
+.portal-dashboard-empty {
+	margin-top: 16px;
+	padding: 28px;
+	border: 1px dashed var(--border-color, #e2e2e2);
+	border-radius: var(--radius-lg, 12px);
+	text-align: center;
+	color: var(--text-light, #7c7c7c);
+}
+
+@media (max-width: 576px) {
+	.portal-metric-grid {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: 12px;
+	}
+
+	.portal-metric {
+		padding: 14px 16px;
+	}
+
+	.portal-metric-value {
+		font-size: 1.75rem;
+	}
+}

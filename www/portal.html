@@ -1,0 +1,284 @@
+{% extends "templates/web.html" %}
+{% block footer %}{% endblock %}
+
+
+{% block header %}
+    {% if doctype %}
+        <h3 class="my-account-header">
+            {{ title or (_("{0} List").format(_(doctype))) }}
+        </h3>
+    {% elif dashboard and dashboard.available %}
+        <h3 class="my-account-header">{{ _("Dashboard") }}</h3>
+    {% endif %}
+{% endblock %}
+
+{% block page_content %}
+{% if not doctype %}
+    {% if dashboard and dashboard.available %}
+    <div class="portal-dashboard">
+        <div class="portal-dashboard-head">
+            <div class="portal-dashboard-title">{{ _("Last 6 Months") }}</div>
+            <div class="portal-dashboard-period">{{ dashboard.period if dashboard else "" }}</div>
+        </div>
+
+        <div class="portal-metric-grid">
+            {% for card in dashboard.cards %}
+            <div class="portal-metric">
+                <div class="portal-metric-label">{{ card.label }}</div>
+                <div class="portal-metric-value">{{ card.value }}</div>
+                {% if card.hint %}<div class="portal-metric-hint">{{ card.hint }}</div>{% endif %}
+            </div>
+            {% endfor %}
+        </div>
+
+        <p class="portal-dashboard-note">
+            {{ _("On-time delivery counts orders that were closed within 7 days of the artwork approval date.") }}
+        </p>
+    </div>
+    {% endif %}
+
+    <!-- Delivery Time Analysis Section -->
+    <div class="container mt-4" id="delivery-time-analysis-container">
+        <div class="row">
+            <div class="col-12">
+                <div class="card">
+                    <div class="card-header d-flex justify-content-between align-items-center">
+                        <h5 class="mb-0" id="analysis-title"></h5>
+                        <small class="text-muted" id="analysis-total-orders"></small>
+                    </div>
+                    <div class="card-body" id="delivery-analysis-body">
+                        <div class="text-center py-4">
+                            <div class="spinner-border text-primary" role="status" aria-label="{{ _("Loading delivery analysis...") }}"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    {% if not dashboard or not dashboard.available %}
+    <div>{{ _("Welcome to the Portal") }}</div>
+    {% endif %}
+{% else %}
+    {% if introduction %}
+        <p>{{ introduction }}</p>
+    {% endif %}
+
+    {% include list_template %}
+
+    {% if list_footer %}
+        {{ list_footer }}
+    {% endif %}
+{% endif %}
+
+{%- raw %}
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    // Load delivery time analysis on portal home page
+    if (!document.getElementById('delivery-time-analysis-container')) return;
+    
+    // Set static translated text immediately
+    document.getElementById('analysis-title').textContent = frappe._('Delivery Time Analysis');
+    
+    loadDeliveryTimeAnalysis();
+});
+
+async function loadDeliveryTimeAnalysis() {
+    const container = document.getElementById('delivery-time-analysis-container');
+    if (!container) return;
+    
+    try {
+        const response = await frappe.call({
+            method: 'gravures_custom.portal.delivery_time_analysis.get_delivery_time_data'
+        });
+        
+        if (response.message && !response.message.error) {
+            renderDeliveryAnalysis(response.message);
+        } else {
+            container.innerHTML = '<div class="alert alert-warning">' + 
+                frappe._("Unable to load delivery analysis: {0}").format(response.message?.error || frappe._("Unknown error")) + '</div>';
+        }
+    } catch (error) {
+        console.error('Failed to load delivery analysis:', error);
+        container.innerHTML = '<div class="alert alert-danger">' + frappe._("Failed to load delivery analysis") + '</div>';
+    }
+}
+
+function renderDeliveryAnalysis(data) {
+    const container = document.getElementById('delivery-time-analysis-container');
+    const summary = data.summary;
+    const chartData = data.chart;
+    
+    const html = `
+        <div class="card">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <h5 class="mb-0">${frappe._('Delivery Time Analysis')}</h5>
+                <small class="text-muted" id="analysis-total-orders">${summary.total_orders} ${frappe._('orders analyzed')}</small>
+            </div>
+            <div class="card-body">
+                <!-- Summary Cards -->
+                <div class="row mb-4">
+                    <div class="col-md-3">
+                        <div class="card text-center bg-light">
+                            <div class="card-body">
+                                <h6 class="card-title text-muted">${frappe._('Total Delivered')}</h6>
+                                <h3 class="text-primary mb-0">${summary.total_orders}</h3>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-md-3">
+                        <div class="card text-center bg-light">
+                            <div class="card-body">
+                                <h6 class="card-title text-muted">${frappe._('Avg Delivery')}</h6>
+                                <h3 class="text-info mb-0">${summary.avg_delivery_days} ${frappe._('days')}</h3>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-md-3">
+                        <div class="card text-center bg-light">
+                            <div class="card-body">
+                                <h6 class="card-title text-muted">${frappe._('On-Time')} (${frappe._('≤3 days')})</h6>
+                                <h3 class="text-success mb-0">${calculateOnTimePct(data)}%</h3>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-md-3">
+                        <div class="card text-center bg-light">
+                            <div class="card-body">
+                                <h6 class="card-title text-muted">${frappe._('Last Updated')}</h6>
+                                <small class="text-muted">${new Date().toLocaleDateString()}</small>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                
+                <!-- Chart -->
+                <div class="row mb-4">
+                    <div class="col-12">
+                        <canvas id="delivery-time-chart" height="250"></canvas>
+                    </div>
+                </div>
+                
+                <!-- Breakdown Table -->
+                <div class="row">
+                    <div class="col-12">
+                        <div class="table-responsive">
+                            <table class="table table-sm table-striped">
+                                <thead>
+                                    <tr>
+                                        <th>${frappe._('Delivery Time')}</th>
+                                        <th class="text-center">${frappe._('Orders')}</th>
+                                        <th class="text-center">${frappe._('Percentage')}</th>
+                                        <th>${frappe._('Visual')}</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    ${summary.buckets.map(bucket => {
+                                        const pct = summary.total_orders > 0 ? ((bucket.count / summary.total_orders) * 100).toFixed(1) : 0;
+                                        const barWidth = summary.total_orders > 0 ? (bucket.count / summary.total_orders) * 100 : 0;
+                                        return `
+                                            <tr>
+                                                <td><strong>${bucket.label}</strong></td>
+                                                <td class="text-center">${bucket.count}</td>
+                                                <td class="text-center">${pct}%</td>
+                                                <td>
+                                                    <div class="progress" style="height: 20px;">
+                                                        <div class="progress-bar" role="progressbar" 
+                                                             style="width: ${barWidth}%; background-color: ${bucket.color};" 
+                                                             aria-valuenow="${bucket.count}" aria-valuemin="0" aria-valuemax="${summary.total_orders}">
+                                                            ${bucket.count > 0 ? bucket.count : ''}
+                                                        </div>
+                                                    </div>
+                                                </td>
+                                            </tr>
+                                        `;
+                                    }).join('')}
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    `;
+    
+    document.getElementById('delivery-time-analysis-container').innerHTML = html;
+    
+    // Render chart
+    setTimeout(() => renderChart(chartData), 100);
+}
+
+function renderChart(chartData) {
+    const ctx = document.getElementById('delivery-time-chart');
+    if (!ctx) return;
+    
+    if (window.deliveryChart) {
+        window.deliveryChart.destroy();
+    }
+    
+    try {
+        window.deliveryChart = new Chart(ctx, {
+            type: 'bar',
+            data: {
+                labels: chartData.labels,
+                datasets: [{
+                    label: frappe._('Orders Delivered'),
+                    data: chartData.datasets[0].values,
+                    backgroundColor: chartData.datasets[0].backgroundColor,
+                    borderRadius: 4
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: { display: false },
+                    tooltip: {
+                        callbacks: {
+                            label: function(context) {
+                                return context.dataset.label + ': ' + context.parsed.y + ' ' + frappe._('orders');
+                            }
+                        }
+                    }
+                },
+                scales: {
+                    y: {
+                        beginAtZero: true,
+                        ticks: { stepSize: 1 },
+                        title: { display: true, text: frappe._('Number of Orders') }
+                    },
+                    x: { title: { display: true, text: frappe._('Delivery Time') } }
+                }
+            }
+        });
+    } catch (e) {
+        console.error('Chart rendering error:', e);
+    }
+}
+
+function calculateOnTimePct(data) {
+    const total = data.summary.total_orders;
+    if (total === 0) return 0;
+    const onTime = data.summary.buckets
+        .filter(b => ['1 Day', '2 Days', '3 Days'].includes(b.label))
+        .reduce((sum, b) => sum + b.count, 0);
+    return ((onTime / total) * 100).toFixed(1);
+}
+</script>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script>
+    // Local Chart.js fallback if CDN fails
+    if (typeof Chart === 'undefined') {
+        console.log('Chart.js not loaded from CDN, trying local...');
+        var script = document.createElement('script');
+        script.src = '/assets/gravures_custom/js/chart.umd.min.js';
+        script.onload = function() {
+            console.log('Chart.js loaded from local');
+            if (window.loadDeliveryTimeAnalysis) loadDeliveryTimeAnalysis();
+        };
+        document.head.appendChild(script);
+    }
+</script>
+{% endraw %}
+{% endblock %}
