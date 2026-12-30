@@ -35,8 +35,9 @@
             {{ _("On-time delivery counts orders that were closed within 7 days of the artwork approval date.") }}
         </p>
     </div>
+    {% endif %}
 
-    <!-- Delivery Time Analysis Section -->
+    <!-- Delivery Time Analysis Section (shown regardless of dashboard) -->
     <div class="container mt-4" id="delivery-time-analysis-container">
         <div class="row">
             <div class="col-12">
@@ -54,7 +55,8 @@
             </div>
         </div>
     </div>
-    {% else %}
+
+    {% if not dashboard or not dashboard.available %}
     {# No dashboard on this site yet - the portal looks exactly as it always did. #}
     <div>{{ _("Welcome to the Portal") }}</div>
     {% endif %}
