@@ -132,7 +132,7 @@ async function loadDeliveryTimeAnalysis(period) {
     // Show spinner in body only (preserve header with dropdown)
     const body = document.getElementById('delivery-analysis-body');
     if (body) {
-        body.innerHTML = '<div class="text-center py-4"><div class="spinner-border text-primary" role="status" aria-label="{{ _("Loading delivery analysis...") }}"></div></div>';
+        body.innerHTML = '<div class="text-center py-4"><div class="spinner-border text-primary" role="status" aria-label="' + frappe._('Loading delivery analysis...') + '"></div></div>';
     }
     
     try {
