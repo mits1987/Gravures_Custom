@@ -269,5 +269,18 @@ function calculateOnTimePct(data) {
 </script>
 
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script>
+    // Local Chart.js fallback if CDN fails
+    if (typeof Chart === 'undefined') {
+        console.log('Chart.js not loaded from CDN, trying local...');
+        var script = document.createElement('script');
+        script.src = '/assets/gravures_custom/js/chart.umd.min.js';
+        script.onload = function() {
+            console.log('Chart.js loaded from local');
+            if (window.loadDeliveryTimeAnalysis) loadDeliveryTimeAnalysis();
+        };
+        document.head.appendChild(script);
+    }
+</script>
 {% endraw %}
 {% endblock %}
